@@ -41,9 +41,9 @@ jobs:
         continue-on-error: true
         run: |
           python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q beautifulsoup4 lxml
-          "$RUNNER_TEMP/v/bin/python" traducciones.py sitio/wh40k-11e/traducciones.json
+          "$RUNNER_TEMP/v/bin/python" traducciones.py sitio/wh40k-11e
         env:
-          PREVIO: https://raw.githubusercontent.com/${{ github.repository }}/datos/wh40k-11e/traducciones.json
+          PREVIO: https://raw.githubusercontent.com/${{ github.repository }}/datos/wh40k-11e/
       - name: Guardar una copia en la rama datos
         if: steps.datos.outputs.publicar == 'true'
         run: |
