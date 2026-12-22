@@ -11,6 +11,10 @@ Simulador de combates de Warhammer 40.000 (11ª edición). La web se publica en 
 
 Si subiste los archivos antes del paso 2, la primera ejecución falla. Entra en **Actions → Publicar web y datos → Run workflow** y vuelve a lanzarla.
 
+## Listas
+
+En **Listas** puedes crear una lista o importar la que exporta como texto la app de Warhammer 40,000, con sus personajes unidos, armas y mejoras. Luego eliges de ahí quién ataca y quién defiende. Se guardan en el navegador de cada dispositivo.
+
 ## Actualizar los datos
 
 - **Automático:** cada 6 horas se mira si la fuente ha cambiado y, si es así, se publica la copia nueva.

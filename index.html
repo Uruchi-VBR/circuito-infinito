@@ -21,7 +21,7 @@ input,select{background:var(--bg);border:1px solid var(--ln);border-radius:6px;m
 #msg{background:var(--atk2);padding:12px 14px;border-radius:6px;margin-top:10px}#msg.i{background:var(--def2)}#msg a{color:inherit}
 </style>
 <header class="wrap top row"><h1>Calculadora de combate</h1><span class="sp"></span><button id="bUpd">Actualizar datos</button><button id="bData" aria-label="Origen de los datos">Datos</button></header>
-<nav class="nav"><div class="wrap"><a href="#unidades">Unidades</a><a href="#orden">Orden</a><a href="#parametros">Parámetros</a><a href="#resultado">Resultado</a></div></nav>
+<nav class="nav"><div class="wrap"><a href="#listas">Listas</a><a href="#unidades">Unidades</a><a href="#orden">Orden</a><a href="#parametros">Parámetros</a><a href="#resultado">Resultado</a></div></nav>
 <div class="wrap"><div id="msg" role="status" hidden></div></div>
 <style>
 .sides{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}@media(min-width:900px){.sides{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -37,6 +37,8 @@ details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 .sw{justify-self:center}
 </style>
 <main class="wrap">
+<style>.ls{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}.lc{display:block;text-align:start;background:var(--p);padding:12px 14px;border-color:transparent;font-weight:500}.lc b{font-size:18px;display:block}.lu{border-top:1px solid var(--ln);padding:10px 0}.lu .row{margin-top:8px}.lu button{min-height:40px}.lu .a{background:var(--atk2);border-color:var(--atk2)}.lu .d{background:var(--def2);border-color:var(--def2)}.warn{background:var(--atk2);border-radius:6px;padding:10px 12px;margin:10px 0}textarea{font:14px/1.4 ui-monospace,monospace;color:inherit;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:10px;width:100%;height:230px}.fl{display:block;margin-top:12px;font-size:14px;color:var(--mut)}</style>
+<section id="listas"><div class="row" style="margin-bottom:12px"><h2 class="h2" style="margin:0">Listas</h2><span class="sp"></span><button data-a="lnew">Crear</button><button data-a="limp">Importar</button></div><div id="lls" class="ls"></div></section>
 <section id="unidades"><div class="row" style="margin-bottom:12px"><h2 class="h2" style="margin:0">Unidades</h2><span class="sp"></span><button data-a="swap">Intercambiar bandos</button></div>
 <div class="seg" id="mode" style="margin-bottom:14px"></div><div class="sides"><div class="side atk" id="atk"></div><div class="side def" id="def"></div></div></section>
 <style>.ol{list-style:none;margin:0;padding:4px 14px 12px}.ol li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--ln)}.ol li:first-child{border:0}.ol .n{font:700 20px "Barlow Condensed",sans-serif;width:22px;color:var(--mut)}.ol li>div{flex:1}.ol button{width:44px;padding:0}</style>
@@ -360,7 +362,7 @@ function readUnit(store, root, env) {
   }
   const score = q => { const d = s => { const m = parseDice(s); return m.n * (m.d + 1) / 2 + m.c; }; return d(q.c.A) * d(q.c.D) * (num(q.c.S) + 2 * Math.abs(num(q.c.AP))) * (7 - num(q.c.WS || q.c.BS, 3)); };
   for (const [m, ws] of byModel) {
-    const first = new Map(); ws.forEach(w => { const k = w.n.key + w.q.type; if (!first.has(k)) first.set(k, w); w.alt = first.get(k) !== w; });
+    const first = new Map(); ws.forEach(w => { const k = w.n.key + w.q.type; if (!first.has(k)) first.set(k, w); const f = first.get(k); w.alt = f !== w && !/extra attacks/i.test(w.q.c.Keywords) && (/^➤/.test(w.q.name) || altN(w.q.name) === altN(f.q.name)); });
     const isP = w => /\b(pistol|close-quarters)\b/i.test(w.q.c.Keywords), isX = w => /extra attacks/i.test(w.q.c.Keywords);
     const others = ws.filter(w => w.q.type[0] === 'R' && !isP(w) && !w.alt).reduce((a, w) => Math.max(a, w.n.n), 0);
     let left = m.n || 1; const mel = ws.filter(w => w.q.type[0] === 'M' && !isX(w) && !w.alt).sort((a, b) => score(b.q) - score(a.q));
@@ -373,6 +375,7 @@ function readUnit(store, root, env) {
   return { name: root.name, key: root.key, kw, abil, models, weapons, pts, count: models.reduce((a, m) => a + m.n, 0) };
 }
 
+const altN = s => s.split(/\s+[-–—]\s+/)[0].toLowerCase();
 function parseDice(s) {
   s = String(s ?? '').replace(/\s/g, ''); const m = s.match(/^(\d*)[dD](\d)(?:\+(\d+))?/);
   return m ? { n: +(m[1] || 1), d: +m[2], c: +(m[3] || 0) } : { n: 0, d: 0, c: num(s) };
@@ -535,13 +538,90 @@ function mkLine(w, n, sit, df, ...mods) {
   o.precise = sit.precise !== '' && sit.precise != null; o.precG = +sit.precise || 0; if (!rg && K.prec || rg && K.prec || o.precTog) o.precTog = true;
   return o;
 }
+// ---------- Listas: lectura del texto y ajuste de miniaturas y armas ----------
+const nrm = s => plain(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/\[.*?\]/g, '').replace(/'/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const stem = s => nrm(s).replace(/^the /, '').split(' ').map(w => w.length > 3 ? w.replace(/(?<!s)s$/, '') : w).join(' ');
+const baseName = s => plain(s).split(/\s+w\/|\s+with\s+/i)[0];
+const PTS = '(?:points|point|pts|pt|puntos|punkte|punti)';
+const SECT = /^(attached units?( \d+)?|characters?|battleline|dedicated transports?|other datasheets|allied units|epic heroe?s?|infantry|vehicles?|monsters?|mounted|fortifications?|beasts?|swarms?|unidades (unidas|vinculadas)|personajes?)\s*:?$/i;
+function parseList(txt) {
+  const out = { name: '', pts: 0, head: [], units: [] }; let cur = null, grp = '', body = false;
+  for (const raw of txt.replace(/\r/g, '').replace(/\t/g, '    ').split('\n')) {
+    const line = raw.replace(/\u00a0/g, ' ').replace(/\*\*|^#+\s*/g, ''), t = line.trim(); if (!t || /^[-=+]{3,}$/.test(t)) continue;
+    if (/^exported with|^exportado|^created with|^generated by/i.test(t)) continue;
+    let m; const b = /^\s*[•◦●○▪■\-–*·]\s+/.exec(line), bare = !b;
+    if (bare && SECT.test(t)) { grp = (m = t.match(/^attached unit (\d+)/i)) ? 'a' + m[1] : ''; body = true; cur = null; continue; }
+    if (m = t.match(/^(?:[•◦\-]\s*)?attached as:?\s*(leader|support|bodyguard)/i)) { if (cur) cur.att = m[1].toLowerCase(); continue; }
+    m = bare && t.match(new RegExp('^(?:[A-Za-z]{2,5}\\d+:\\s*)?(?:(\\d+)\\s*x?\\s+)?(.+?)\\s*[\\[(]\\s*([\\d.,\\s]+)\\s*' + PTS + '\\s*[\\])]\\s*(?::\\s*(.*))?$', 'i'));
+    if (m) {
+      const pts = +m[3].replace(/\D/g, ''), nm = m[2].trim();
+      if (/^(strike force|incursion|onslaught|combat patrol|asalto|fuerza de)/i.test(nm)) { out.head.push(nm); continue; }
+      if (!out.name && !out.units.length && !body) { out.name = nm; out.pts = pts; continue; }
+      out.units.push(cur = { name: nm, pts, n: +m[1] || 0, grp, att: '', items: [], enh: [] }); if (m[4]) inline(cur, m[4], 99); continue;
+    }
+    if (!cur) { if (!out.units.length) { if (!out.name && !out.head.length && !body && !/^\+/.test(t)) out.name = t; out.head.push(t); } continue; }
+    const s = t.replace(/^[•◦●○▪■\-–*·]\s+/, '');
+    if (m = s.match(/^enhancements?:?\s*(.+)$/i)) { cur.enh.push(m[1].replace(/\s*\(.*?\)\s*$/, '').replace(/^\+?\d+\s*x\s*/, '')); continue; }
+    if (/^warlord$/i.test(s)) continue;
+    const col = line.length - line.trimStart().length + (b ? b[0].trimStart().length : 0);
+    m = s.match(/^(\d+)\s*x?\s+([^:]+?)(?:\s*:\s*(.+))?$/i); if (m) { cur.items.push({ n: +m[1], name: m[2].trim(), col }); if (m[3]) inline(cur, m[3], col + 2); }
+    else if (/,/.test(s)) inline(cur, s, col); else cur.items.push({ n: 1, name: s, col });
+  }
+  function inline(u, s, col) { let k = 1; for (let p of s.split(/,(?![^(]*\))/)) { p = p.trim(); let m = p.match(/^(\d+)\s+with\s+(.+)$/i); if (m) { k = +m[1]; p = m[2]; } if (!p || /^warlord$/i.test(p)) continue; if (m = p.match(/^enhancement:?\s*(.+)/i)) { u.enh.push(m[1]); continue; } m = p.match(/^(\d+)\s*x?\s+(.+)$/i); u.items.push({ n: m ? +m[1] : k, name: m ? m[2] : p, col }); } }
+  for (const u of out.units) u.items.forEach((x, i) => { const y = u.items[i + 1]; x.kids = !!y && y.col > x.col; });
+  return out;
+}
+const FALIAS = [[/^(asuryani|aeldari|ynnari|craftworlds?)/, 'Craftworlds'], [/imperial agents|agents of the imperium/, 'Agents of the Imperium'], [/heretic astartes|chaos space marines/, 'Chaos Space Marines'], [/legiones daemonica|chaos daemons/, 'Chaos Daemons'], [/^adeptus astartes|^space marines/, 'Space Marines'], [/genestealer cults?/, 'Genestealer Cults'], [/^tau empire|^t au/, "T'au Empire"]];
+function guessFaction(head, paths) { // la más concreta: un capítulo gana a Space Marines
+  let best = ''; for (const h of head) { const k = nrm(h); if (!k) continue; let p = paths.find(p => nrm(nice(p)) === k || nrm(p.replace(/\.json$/, '')) === k); if (!p) { const a = FALIAS.find(a => a[0].test(k)); if (a) p = paths.find(p => nice(p) === a[1]); } if (p && (!best || nice(best) === 'Space Marines')) best = p; } return best;
+}
+function matchUnit(units, name) {
+  const k = nrm(name), s = stem(name), f = fn => units.find(u => !u.leg && fn(u)) || units.find(fn);
+  return f(u => nrm(u.name) === k) || f(u => stem(u.name) === s) || (s.length > 5 ? f(u => stem(u.name).startsWith(s + ' ') || s.startsWith(stem(u.name) + ' ')) : null) || null;
+}
+// Busca la combinación de miniaturas y armas de la ficha que mejor reproduce lo escrito en la lista
+function fitUnit(store, x, catId, want) {
+  const root = makeNode(store, x.raw, 'entry', null, 0), env = { catId, group: [root] }, sel = {}, warn = [];
+  const nodes = [...walk(root)].filter(n => !n.enh), all = [...walk(root)];
+  for (const e of want.enh) { const k = stem(e), n = all.find(n => n.enh && n.kind !== 'group' && (stem(n.name) === k || stem(n.name.replace(/\(.*?\)/g, '')) === stem(e.replace(/\(.*?\)/g, '')))); if (n) sel[n.key] = 1; else warn.push(e); }
+  const mst = n => [stem(n.name), stem(baseName(n.name))], models = nodes.filter(n => n.type === 'model');
+  const W = {}, M = {}; let total = 0; for (const i of want.items) { const k = stem(i.name), isM = i.kids || (models.some(n => mst(n).includes(k)) && root.type !== 'model'); if (isM) { M[k] = (M[k] || 0) + i.n; total += i.n; } else W[k] = (W[k] || 0) + i.n; } if (!total && want.n > 1) total = want.n;
+  const al = new Map(); for (const n of nodes) if (isSel(n) && n !== root && n.type !== 'model') { const { out } = rawProfiles(store, n), ns = [n.name, ...out.filter(q => /Weapons$/.test(q.p.typeName)).map(q => plain(q.p.name).replace(/^[➤\s]+/, '').split(' - ')[0])].map(stem); const k = [...new Set(ns.filter(z => W[z]))]; if (!k.length && out.some(q => /Weapons$/.test(q.p.typeName))) k.push(ns[0]); if (k.length) al.set(n, k); }
+  const mk = new Map(models.map(n => [n, mst(n).find(z => M[z]) || '']));
+  const cost = () => {
+    const h = {}, hm = {}; let t = 0, c = 0; for (const n of nodes) if (n.n > 0) { for (const k of al.get(n) || []) h[k] = (h[k] || 0) + n.n; if (n.type === 'model' && n !== root) { t += n.n; const q = mk.get(n); if (q) hm[q] = (hm[q] || 0) + n.n; } }
+    for (const k in W) c += 2 * Math.abs(W[k] - (h[k] || 0)); for (const k in h) if (!W[k]) c += h[k] * .5; for (const k in M) c += Math.abs(M[k] - (hm[k] || 0)); if (total) c += 4 * Math.abs(total - t); cost.h = h; cost.t = t; return c;
+  };
+  const save = () => { const o = {}; for (const n of nodes) if (isSel(n) && n !== root && n.lim && n.parent && (n.n > 0 || n.lim.max > n.lim.min)) o[n.key] = n.n; return o; };
+  normalize(root, sel, env); let best = cost(), S1 = { ...sel, ...(best > 0 ? save() : {}) }; const T0 = Date.now();
+  const tryIt = ch => { const s = { ...S1 }; let last; for (const [n, v] of ch) { s[n.key] = v; last = n.key; if (!n.n) for (const d of walk(n)) if (d !== n) delete s[d.key]; } normalize(root, s, env, last); const c = cost(); if (c < best - 1e-9) { best = c; S1 = { ...s, ...save() }; return true; } normalize(root, S1, env); return false; };
+  const climb = () => { for (let r = 0, go = best > 0; go && r < 60 && Date.now() - T0 < 2500; r++) {
+    go = false; for (const c of nodes) {
+      if (best <= 0) break; if (!isSel(c) || c === root || !c.lim || c.lim.hid) continue; const p = parentSel(c); if (!p || !p.n) continue; const L = c.lim, mx = Math.min(L.max, 99); if (mx <= L.min) continue;
+      const g = c.parent.kind === 'group' ? c.parent.children.filter(q => q !== c && q.kind !== 'group' && q.n > (q.lim?.min || 0)) : [];
+      const st = [...new Set([1, Math.floor((p.n || 1) / 2), p.n, total ? total - cost.t : 0, ...(al.get(c) || []).map(k => W[k] ? W[k] - (cost.h[k] || 0) : 0)])].filter(z => z > 0);
+      for (const d of st) { if (c.n + d <= mx && tryIt([[c, c.n + d]])) { go = true; break; } if (c.n - d >= L.min && tryIt([[c, c.n - d]])) { go = true; break; } let ok = false; for (const q of g) { const k = Math.min(d, q.n - (q.lim?.min || 0)); if (k > 0 && c.n + k <= mx && tryIt([[q, q.n - k], [c, c.n + k]])) { ok = true; break; } } if (ok) { go = true; break; } }
+    }
+  } };
+  climb(); let g0 = { b: best, s: S1 }, sd = 11; const rn = k => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) % k;
+  for (let q = 0; g0.b > 0 && q < 60 && Date.now() - T0 < 350; q++) { // salir de un mínimo local
+    const op = nodes.filter(n => isSel(n) && n !== root && n.lim && !n.lim.hid && n.lim.max > n.lim.min && parentSel(n)?.n); if (!op.length) break;
+    const s = { ...g0.s }; let last; for (let z = 0; z < 1 + q % 3; z++) { const n = op[rn(op.length)]; s[n.key] = Math.max(n.lim.min, Math.min(n.lim.max, n.n + (rn(3) ? 1 : -1))); last = n.key; }
+    normalize(root, s, env, last); best = cost(); S1 = { ...s, ...save() }; climb(); if (best < g0.b - 1e-9) g0 = { b: best, s: S1 }; normalize(root, g0.s, env); }
+  best = g0.b; S1 = g0.s;
+  normalize(root, S1, env); cost(); for (const i of want.items) { const k = stem(i.name); if (W[k] && (cost.h[k] || 0) < W[k] && !/close combat weapon/.test(k) && !warn.includes(i.name)) warn.push(i.name); } if (total && cost.t !== total) warn.push(total + ' miniaturas (hay ' + cost.t + ')');
+  const out = {}; for (const e of want.enh.length ? all.filter(n => n.enh && sel[n.key]) : []) out[e.key] = 1; Object.assign(out, best > 0 || Object.keys(S1).length ? S1 : {}); return { sel: out, warn, cost: best };
+}
 // ---------- Aplicación ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const f1 = x => x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), pct = x => (x > 0 && x < .001 ? '<0,1' : (x * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })) + ' %';
 const SRC = 'https://files.data-ark.dev/wh40k-11e/', BASES = (location.protocol.startsWith('http') ? ['./wh40k-11e/'] : []).concat(SRC), GST = 'Warhammer 40,000.json';
-const S0 = () => ({ atk: [], def: [], mode: 'r', G: {}, D: {}, sit: { precise: '' }, wm: {}, app: {}, oa: [], od: [], lost: {}, fac: {} });
+const S0 = () => ({ atk: [], def: [], mode: 'r', G: {}, D: {}, sit: { precise: '' }, wm: {}, app: {}, oa: [], od: [], lost: {}, fac: {}, lists: [] });
+const SD = ['atk', 'def', 'lst']; let OL = null; // OL: lista abierta
 let S = S0(), INDEX = null, BASE = null, R = null, ran = false, V = null, uidc = Date.now() % 1e9;
 try { const j = JSON.parse(localStorage.getItem('c40k')); if (j && j.sit) S = { ...S0(), ...j }; } catch { }
+const LL = id => S.lists.find(l => String(l.id) === String(id)), curL = () => LL(OL);
+Object.defineProperty(S, 'lst', { get: () => curL()?.st || [], set: v => { const l = curL(); if (l) l.st = v; }, enumerable: false });
 const save = () => { try { localStorage.setItem('c40k', JSON.stringify(S)); } catch { } };
 const say = (h, info) => { $('msg').hidden = !h; $('msg').className = info ? 'i' : ''; $('msg').innerHTML = h || ''; };
 
@@ -590,8 +670,8 @@ const facs = () => INDEX.files.map(f => f.path).filter(p => p !== GST && !/libra
 const allU = side => S[side].flatMap(s => [s.body, ...s.leaders]);
 const findU = (o, u) => o.units.find(x => x.id === u.id) || o.units.find(x => x.tid === u.tid) || o.units.find(x => x.name === u.name);
 function build() {
-  V = { atk: [], def: [] };
-  for (const side of ['atk', 'def']) for (const st of S[side]) {
+  V = { atk: [], def: [], lst: [] };
+  for (const side of SD) for (const st of S[side]) {
     const us = [st.body, ...st.leaders], prep = us.map(u => { const o = stores.get(u.fac); const x = o && findU(o, u); return { u, o, x, root: x && makeNode(o.s, x.raw, 'entry', null, 0) }; });
     const grp = prep.filter(p => p.root).map(p => p.root), v = { st, units: [] };
     for (const p of prep) if (p.root) { p.env = { catId: p.o.catId, group: grp }; normalize(p.root, p.u.sel, p.env, p.u.last); }
@@ -690,9 +770,9 @@ const openD = new Set();
 function uHtml(p, v, side, led) {
   const u = p.u; if (!p.r) return `<div class="u ${led ? 'led' : ''}"><h4>${esc(u.name)}</h4><p class="mut">${stores.has(u.fac) ? 'Esta unidad ya no está en los datos actuales.' : 'Cargando…'}</p><button data-a="del:${u.uid}">Quitar</button></div>`;
   const r = p.r, rel = p.ab.filter(a => a.fx.length).length, on = p.ab.reduce((s, a) => s + a.fx.filter(f => isApp(a, f)).length, 0);
-  return `<div class="u ${led ? 'led' : ''}"><div class="row"><h4 class="sp">${led ? `<span class="mut">${esc(u.role || 'Líder')}</span><br>` : ''}${esc(r.name)}</h4><span class="mut">${r.pts} pts</span></div>
+  return `<div class="u ${led ? 'led' : ''}"><div class="row"><h4 class="sp">${led ? `<span class="mut">${esc(u.role || 'Líder')}</span><br>` : ''}${esc(r.name)}</h4><span class="mut">${u.lp || r.pts} pts</span></div>
   <div class="st"><span></span><i>R</i><i>Salv</i><i>H</i><i>Inv</i><i>NHD</i>${r.models.map(m => `<span>${m.n}× ${esc(m.name)}</span><b>${m.T}</b><b>${m.Sv}+</b><b>${m.W}</b><b>${inTxt(m)}</b><b>${m.fnp ? m.fnp + '+' : m.fnpCond ? m.fnpCond + '*' : '–'}</b>`).join('')}</div>
-  <div class="row"><button data-a="abil:${u.uid}">Habilidades${rel ? ` (${on}/${rel} aplicadas)` : ''}</button><button data-a="pick:${side}:${led ? 'swapled:' + u.uid : 'body:' + u.uid}">Cambiar</button><button data-a="del:${u.uid}">Quitar</button></div>
+  <div class="row"><button data-a="abil:${u.uid}">Habilidades${rel && side !== 'lst' ? ` (${on}/${rel} aplicadas)` : ''}</button><button data-a="pick:${side}:${led ? 'swapled:' + u.uid : 'body:' + u.uid}">Cambiar</button><button data-a="del:${u.uid}">Quitar</button></div>
   <details data-k="o${u.uid}" ${openD.has('o' + u.uid) ? 'open' : ''}><summary>Miniaturas, armas y equipo</summary>${optHtml(p) || '<p class="mut">Sin opciones.</p>'}</details>
   ${side === 'atk' ? wHtml(p) : ''}</div>`;
 }
@@ -700,7 +780,7 @@ function draw() {
   build(); save();
   $('mode').innerHTML = [['r', 'Disparo'], ['m', 'Combate'], ['b', 'Ambos']].map(([k, t]) => `<button data-a="mode:${k}" aria-pressed="${S.mode === k}">${t}</button>`).join('');
   for (const side of ['atk', 'def']) $(side).innerHTML = `<h3>${side === 'atk' ? 'Atacante' : 'Defensor'}</h3>` + V[side].map(v => v.units.map((p, i) => uHtml(p, v, side, i > 0)).join('') + `<div class="u led"><button data-a="pick:${side}:lead:${v.st.body.uid}">+ Añadir personaje que la lidere</button></div>`).join('') + (side === 'atk' || !V.def.length ? `<div class="u"><button data-a="pick:${side}:new">${V[side].length ? '+ Otra unidad atacante' : 'Elegir unidad'}</button></div>` : '');
-  drawOrder(); drawParams(); const ok = ready(); $('calc').disabled = !ok; if (!ok) $('dk').textContent = 'Faltan unidades por elegir'; else if (!ran) $('dk').textContent = 'Todo listo para calcular';
+  drawOrder(); drawParams(); const ok = ready(); $('calc').disabled = !ok; drawLists(); if (OL && dlg.open && DR?.t === 'list') listView(); if (!ok) $('dk').textContent = 'Faltan unidades por elegir'; else if (!ran) $('dk').textContent = 'Todo listo para calcular';
   later();
 }
 function drawOrder() {
@@ -742,7 +822,7 @@ function drawOut() {
 }
 // --- diálogos ---
 const dlg = $('dlg'); let DR = null;
-const openDlg = (t, h) => { dlg.innerHTML = `<div class="dh"><h3>${esc(t)}</h3><button data-a="close">Cerrar</button></div><div class="db">${h}</div>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
+const openDlg = (t, h) => { const bk = OL && DR?.t !== 'list'; dlg.innerHTML = `<div class="dh"><h3>${esc(t)}</h3><button data-a="close">${bk ? 'Volver' : 'Cerrar'}</button></div><div class="db">${h}</div>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
 const PH = [['hit', 'Golpear', 'impactos'], ['wnd', 'Herir', 'heridas logradas'], ['uns', 'Salvar', 'salvaciones falladas'], ['los', 'No hay dolor', 'heridas sufridas'], ['kil', 'Bajas', 'bajas'], ['att', 'Ataques', 'ataques']];
 function bell(i, k, x) {
   const g = i === 'g', { r, lines: L } = R; k = k || (g ? 'los' : 'hit'); const a = g ? r.tot[k] : r.lines[+i][k], s = stats(a), P = g ? [['los', 'Heridas', 'heridas'], ['kil', 'Muertes', 'bajas']] : PH, un = P.find(p => p[0] === k)[2];
@@ -766,19 +846,20 @@ function hist(s, x) {
 }
 function wmod(k) { const x = V.atk.flatMap(v => v.units.flatMap(p => p.r ? p.r.weapons : [])).find(w => w.k === k); if (!x) return; DR = { t: 'wm', k }; const top = dlg.open ? dlg.scrollTop : 0; openDlg(x.name, `<p class="mut" style="margin:0">Solo para esta arma. Se suma a los parámetros generales.</p>${chips('W=' + esc(k), ATK, S.wm[k] || {}).replace('class="chips"', 'class="chips" style="padding-inline:0"')}<button data-a="wreset:${esc(k)}">Restablecer arma</button>`); dlg.scrollTop = top; }
 function abil(uid) {
-  let P, side; for (const s of ['atk', 'def']) for (const v of V[s]) for (const p of v.units) if (String(p.u.uid) === String(uid)) { P = p; side = s; } if (!P?.ab) return; DR = { t: 'ab', uid }; const top = dlg.open ? dlg.scrollTop : 0;
+  let P, side; for (const s of SD) for (const v of V[s]) for (const p of v.units) if (String(p.u.uid) === String(uid)) { P = p; side = s; } if (!P?.ab) return; DR = { t: 'ab', uid }; const top = dlg.open ? dlg.scrollTop : 0;
   const L = [...P.ab].sort((a, b) => (b.fx.some(f => f.side === side) - a.fx.some(f => f.side === side)) || (a.kind === 'Regla') - (b.kind === 'Regla'));
-  openDlg(P.r.name, `<p class="mut" style="margin:0">Las marcadas pueden influir en este combate. Lee la condición y aplícala si se cumple; si un efecto no se detecta, ponlo a mano en Parámetros.</p>${L.map(a => { const fx = a.fx.filter(f => f.side === side), t = a.text.length > 700 && a.kind === 'Regla' ? `<details><summary>Ver texto</summary><p>${esc(a.text)}</p></details>` : `<p>${esc(a.text)}</p>`; return `<div class="ab ${fx.length ? 'rel' : ''}"><b>${esc(a.name)}</b> <span class="mut">${esc([a.kind === 'Habilidad' ? '' : a.kind, a.from].filter(Boolean).join(' · '))}</span>${t}${fx.map(f => { const on = isApp(a, f); return `<button class="c ${on ? 'on' : ''}" aria-pressed="${on}" data-a="app:${esc(a.id)}|${f.side}${f.i}">${on ? 'Aplicada: ' : 'Aplicar: '}${esc(f.lab)}${f.only ? (f.only === 'r' ? ' (disparo)' : ' (combate)') : ''}</button>`; }).join(' ')}</div>`; }).join('') || '<p>Sin habilidades.</p>'}`); dlg.scrollTop = top;
+  openDlg(P.r.name, `<p class="mut" style="margin:0" ${side === 'lst' ? 'hidden' : ''}>Las marcadas pueden influir en este combate. Lee la condición y aplícala si se cumple; si un efecto no se detecta, ponlo a mano en Parámetros.</p>${L.map(a => { const fx = a.fx.filter(f => f.side === side), t = a.text.length > 700 && a.kind === 'Regla' ? `<details><summary>Ver texto</summary><p>${esc(a.text)}</p></details>` : `<p>${esc(a.text)}</p>`; return `<div class="ab ${fx.length ? 'rel' : ''}"><b>${esc(a.name)}</b> <span class="mut">${esc([a.kind === 'Habilidad' ? '' : a.kind, a.from].filter(Boolean).join(' · '))}</span>${t}${fx.map(f => { const on = isApp(a, f); return `<button class="c ${on ? 'on' : ''}" aria-pressed="${on}" data-a="app:${esc(a.id)}|${f.side}${f.i}">${on ? 'Aplicada: ' : 'Aplicar: '}${esc(f.lab)}${f.only ? (f.only === 'r' ? ' (disparo)' : ' (combate)') : ''}</button>`; }).join(' ')}</div>`; }).join('') || '<p>Sin habilidades.</p>'}`); dlg.scrollTop = top;
 }
 async function pick(side, what, uid) {
   const st = uid && S[side].find(s => String(s.body.uid) === String(uid) || s.leaders.some(l => String(l.uid) === String(uid))), lead = what === 'lead' || what === 'swapled'; DR = { t: 'pick', side, what, uid, q: '' };
-  const fs = facs(); let fac = lead ? st.body.fac : S.fac[side] && fs.includes(S.fac[side]) ? S.fac[side] : '';
+  const fs = facs(); const mine = side !== 'lst' && !lead ? S.lists.filter(l => l.st.length) : []; let fac = lead ? st.body.fac : S.fac[side] && (fs.includes(S.fac[side]) || mine.some(l => 'list:' + l.id === S.fac[side])) ? S.fac[side] : side === 'lst' ? curL().fac : mine.length === 1 ? 'list:' + mine[0].id : '';
   const grp = {}; for (const p of fs) (grp[(p.match(/^(Imperium|Chaos|Aeldari) - /) || [, 'Xenos y otros'])[1]] ||= []).push(p); const N = { Chaos: 'Caos' };
-  openDlg(lead ? 'Quién la lidera' : side === 'atk' ? 'Unidad atacante' : 'Unidad defensora', (lead ? '' : fs.length ? `<select id="pf" data-c="pf" aria-label="Facción"><option value="">Elige facción</option>${Object.entries(grp).map(([g, l]) => `<optgroup label="${N[g] || g}">${l.map(p => `<option value="${esc(p)}" ${p === fac ? 'selected' : ''}>${esc(nice(p))}</option>`).join('')}</optgroup>`).join('')}</select>` : '<p>No hay datos cargados. Abre <b>Datos</b> para ver cómo cargarlos.</p>') + `<input id="pq" type="search" placeholder="Buscar unidad" aria-label="Buscar unidad" style="margin-top:8px" autocomplete="off"><label class="row mut" style="min-height:44px"><input type="checkbox" id="pl" style="width:20px;min-height:20px" ${S.leg ? 'checked' : ''}> Mostrar Legends</label><div id="pls"></div>`);
+  openDlg(lead ? 'Quién la lidera' : side === 'lst' ? 'Añadir unidad' : side === 'atk' ? 'Unidad atacante' : 'Unidad defensora', (lead ? '' : fs.length ? `<select id="pf" data-c="pf" aria-label="Facción"><option value="">${mine.length ? 'Elige lista o facción' : 'Elige facción'}</option>${mine.length ? `<optgroup label="Mis listas">${mine.map(l => `<option value="list:${l.id}" ${'list:' + l.id === fac ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${Object.entries(grp).map(([g, l]) => `<optgroup label="${N[g] || g}">${l.map(p => `<option value="${esc(p)}" ${p === fac ? 'selected' : ''}>${esc(nice(p))}</option>`).join('')}</optgroup>`).join('')}</select>` : '<p>No hay datos cargados. Abre <b>Datos</b> para ver cómo cargarlos.</p>') + `<input id="pq" type="search" placeholder="Buscar unidad" aria-label="Buscar unidad" style="margin-top:8px" autocomplete="off"><label class="row mut" style="min-height:44px"><input type="checkbox" id="pl" style="width:20px;min-height:20px" ${S.leg ? 'checked' : ''}> Mostrar Legends</label><div id="pls"></div>`);
   DR.fac = fac; if (fac) list();
 }
 async function list() {
-  const d = DR; if (!d.fac) return; const box = $('pls'); if (!stores.has(d.fac)) box.innerHTML = '<p class="mut">Cargando catálogo, la primera vez tarda un poco…</p>';
+  const d = DR; if (!d.fac) return; const box = $('pls');
+  if (d.fac.startsWith('list:')) { const l = LL(d.fac.slice(5)), q = nrm($('pq').value || ''); box.innerHTML = l.st.map((s, i) => [s, i]).filter(([s]) => nrm(stN(s)).includes(q)).map(([s, i]) => `<button class="li" data-a="fromlist:${l.id}:${i}"><span class="sp">${esc(stN(s))}</span><span class="mut">${s.c ? s.c.n + ' minis · ' + s.c.p + ' pts' : ''}</span></button>`).join('') || '<p>Sin resultados.</p>'; return; } if (!stores.has(d.fac)) box.innerHTML = '<p class="mut">Cargando catálogo, la primera vez tarda un poco…</p>';
   let o; try { o = await faction(d.fac); } catch (e) { say(''); if ($('pls')) $('pls').innerHTML = `<p>${esc(e.message)}</p>`; return; } if (DR !== d || !$('pls')) return;
   const lead = d.what === 'lead' || d.what === 'swapled', q = ($('pq').value || '').toLowerCase(), okL = u => (S.leg || !u.leg) && u.name.toLowerCase().includes(q); let H = '';
   if (lead) { const st = S[d.side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))), b = findU(o, st.body), L = leadersFor(o.s, o.units, b); for (const role of ['Líder', 'Apoyo']) { const z = L.filter(x => x.role === role && okL(x.u)); if (z.length) H += `<p class="lh">${role}</p>` + z.map(x => `<button class="li" data-a="choose:${esc(x.u.id)}:${role}"><span class="sp">${esc(x.u.name)}</span></button>`).join(''); } H ||= '<p>Ningún personaje de los datos puede liderar esta unidad.</p>'; }
@@ -787,11 +868,11 @@ async function list() {
 }
 function choose(id, role) {
   const d = DR, o = stores.get(d.fac), x = o.units.find(u => u.id === id); const u = { uid: ++uidc, fac: d.fac, id: x.id, tid: x.tid, name: x.name, role, sel: {}, use: {} }, side = d.side;
-  if (d.what === 'new') S[side].push({ body: u, leaders: [] });
-  else if (d.what === 'body') { const s = S[side].find(s => String(s.body.uid) === String(d.uid)), old = findU(o, u); s.body = u; s.leaders = s.leaders.filter(l => l.fac === u.fac && leadersFor(o.s, o.units, old).some(z => z.u.tid === l.tid)); }
+  if (d.what === 'new') { S[side].push({ body: u, leaders: [] }); if (side === 'lst') openD.add('l' + u.uid); }
+  else if (d.what === 'body') { const s = S[side].find(s => String(s.body.uid) === String(d.uid)), old = findU(o, u); s.body = u; delete s.c; s.leaders = s.leaders.filter(l => l.fac === u.fac && leadersFor(o.s, o.units, old).some(z => z.u.tid === l.tid)); }
   else { const s = S[side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))); if (d.what === 'lead') s.leaders.push(u); else s.leaders = s.leaders.map(l => String(l.uid) === String(d.uid) ? u : l); }
   S.fac[side] = d.fac; if (side === 'atk' && d.what === 'new' && S.atk.length === 1) { build(); const w = V.atk[0].units[0].r?.weapons || []; if (S.mode === 'r' && !w.some(z => z.ranged)) S.mode = 'm'; }
-  dlg.close(); draw();
+  if (OL) { DR = { t: 'list' }; draw(); listView(); return; } dlg.close(); draw();
 }
 async function dataDlg() {
   DR = { t: 'data' }; const have = await allF(), v = INDEX?.version || ''; let t = 0; for (const p of have) t = Math.max(t, (await getF(p))?.t || 0);
@@ -804,8 +885,8 @@ async function imp(files) {
   const bad = []; for (const f of files) try { const text = await f.text(), j = JSON.parse(text); if (!j.catalogue && !j.gameSystem) throw 0; const p = f.name.replace(/ \(\d+\)(?=\.json$)/, '').replace(/_/g, ' ').replace('Warhammer 40 000', 'Warhammer 40,000'), i = INDEX.files.find(x => x.path === p); if (!i) INDEX.files.push({ path: p, md5: 'local', local: true }); await putF({ path: p, md5: i ? i.md5 : 'local', text, t: Date.now() }); parsed.delete(p); } catch { bad.push(f.name); }
   stores.clear(); await restore(); draw(); say(bad.length ? 'No son catálogos válidos: ' + esc(bad.join(', ')) : 'Catálogos cargados.', !bad.length); dlg.close();
 }
-async function restore() { const need = [...new Set([...allU('atk'), ...allU('def')].map(u => u.fac))]; for (const p of need) try { await faction(p); } catch (e) { say(esc(e.message)); } }
-const snap = () => { const o = {}; if (V) for (const s of ['atk', 'def']) for (const v of V[s]) for (const p of v.units) o[p.u.uid] = p.r ? [p.r.name, JSON.stringify([p.r.pts, p.r.models, p.r.weapons.map(w => w.sig), p.r.abil])] : [p.u.name, '']; return o; };
+async function restore() { const need = [...new Set(SD.flatMap(allU).map(u => u.fac))]; for (const p of need) try { await faction(p); } catch (e) { say(esc(e.message)); } }
+const snap = () => { const o = {}; if (V) for (const s of SD) for (const v of V[s]) for (const p of v.units) o[p.u.uid] = p.r ? [p.r.name, JSON.stringify([p.r.pts, p.r.models, p.r.weapons.map(w => w.sig), p.r.abil])] : [p.u.name, '']; return o; };
 async function update() {
   const b = $('bUpd'); b.disabled = true; b.textContent = 'Comprobando…';
   try {
@@ -820,24 +901,24 @@ async function update() {
 const offline = () => `No se puede leer la fuente desde aquí: files.data-ark.dev no permite que otras páginas lo consulten directamente. Abre la web con el servidor incluido o publícala en GitHub Pages o con worker.js, o carga los archivos a mano en <b>Datos</b>.`;
 
 // --- acciones ---
-const U = id => [...allU('atk'), ...allU('def')].find(u => String(u.uid) === id);
+const U = id => SD.flatMap(allU).find(u => String(u.uid) === id);
 const target = sc => sc === 'G' ? S.G : sc === 'D' ? S.D : sc === 'S' ? S.sit : (S.wm[sc.slice(2)] ||= {});
 const again = () => { draw(); if (!dlg.open || !DR) return; if (DR.t === 'wm') wmod(DR.k); if (DR.t === 'ab') abil(DR.uid); };
 const cut = (s, n) => { const p = s.split(':'); return [...p.slice(0, n), p.slice(n).join(':')]; };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, d = +b.dataset.d || 0, op = a.split(/[:=]/)[0];
   switch (op) {
-    case 'close': dlg.close(); break; case 'mode': S.mode = a.slice(5); draw(); break;
+    case 'close': if (OL && DR?.t !== 'list') listView(); else dlg.close(); break; case 'mode': S.mode = a.slice(5); draw(); break;
     case 'swap': { const at = S.atk; if (at.length > 1) say('Se intercambia solo la primera unidad atacante; el defensor es una única unidad.', 1); S.atk = S.def; S.def = at.slice(0, 1); [S.fac.atk, S.fac.def] = [S.fac.def, S.fac.atk]; S.lost = {}; S.sit.precise = ''; draw(); break; }
     case 'pick': { const [, s, w, u] = a.split(':'); pick(s, w, u); break; } case 'choose': { const i = a.lastIndexOf(':'); choose(a.slice(7, i), a.slice(i + 1)); break; }
-    case 'del': { const u = a.slice(4); for (const s of ['atk', 'def']) S[s] = S[s].filter(t => String(t.body.uid) !== u).map(t => ({ ...t, leaders: t.leaders.filter(l => String(l.uid) !== u) })); if (!S.atk.length || !S.def.length) { ran = false; $('calc').textContent = 'Calcular'; $('out').innerHTML = '<p class="mut" style="margin:0">Elige una unidad atacante y otra defensora y pulsa Calcular.</p>'; } draw(); break; }
-    case 'sel': { const [, id, k] = cut(a, 2), u = U(id); let cur; for (const s of ['atk', 'def']) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) { if (n.key === k) cur = n; } if (!cur) break;
+    case 'del': { const u = a.slice(4); for (const s of SD) S[s] = S[s].filter(t => String(t.body.uid) !== u).map(t => ({ ...t, leaders: t.leaders.filter(l => String(l.uid) !== u) })); if (OL && DR?.t !== 'list') DR = { t: 'list' }; if (!S.atk.length || !S.def.length) { ran = false; $('calc').textContent = 'Calcular'; $('out').innerHTML = '<p class="mut" style="margin:0">Elige una unidad atacante y otra defensora y pulsa Calcular.</p>'; } draw(); break; }
+    case 'sel': { const [, id, k] = cut(a, 2), u = U(id); let cur; for (const s of SD) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) { if (n.key === k) cur = n; } if (!cur) break;
       const P = cur.parent, g = P.kind === 'group' ? P : null; let nv = cur.n + d; // al subir una opción de un grupo lleno, baja otra; al bajarla, sube la predeterminada
-      if (g) for (const c of g.children) if (c.kind !== 'group') u.sel[c.key] = c.n; u.sel[k] = nv; u.last = k; u.use = {};
+      if (g) for (const c of g.children) if (c.kind !== 'group') u.sel[c.key] = c.n; u.sel[k] = nv; u.last = k; u.use = {}; delete u.lp;
       if (g && d < 0 && g.lim.min > 0) { const s = g.children.filter(c => c.kind !== 'group').reduce((z, c) => z + (u.sel[c.key] || 0), 0); if (s < g.lim.min) { const o = g.children.find(c => c !== cur && c.kind !== 'group' && c.ids.has(g.def) && !c.lim.hid) || g.children.find(c => c !== cur && c.kind !== 'group' && !c.lim.hid); if (o) u.sel[o.key] = (u.sel[o.key] || 0) + 1; else u.sel[k] = cur.n; } } draw(); break; }
     case 'use': { const [, id, k] = cut(a, 2), u = U(id); let w; for (const v of V.atk) for (const p of v.units) if (p.u === u) w = p.r.weapons.find(z => z.key === k); u.use[k] = w.cnt + d; draw(); break; }
     case 'wmod': wmod(a.slice(5)); break; case 'wreset': delete S.wm[a.slice(7)]; again(); break;
-    case 'abil': abil(a.slice(5)); break; case 'app': { const k = a.slice(4); let on = false; for (const s of ['atk', 'def']) for (const v of V[s]) for (const p of v.units) for (const q of p.ab || []) for (const f of q.fx) if (q.id + '|' + f.side + f.i === k) on = isApp(q, f); S.app[k] = !on; again(); break; }
+    case 'abil': abil(a.slice(5)); break; case 'app': { const k = a.slice(4); let on = false; for (const s of SD) for (const v of V[s]) for (const p of v.units) for (const q of p.ab || []) for (const f of q.fx) if (q.id + '|' + f.side + f.i === k) on = isApp(q, f); S.app[k] = !on; again(); break; }
     case 'set': { const [, sc, k] = [0, ...splitSet(a)]; const t = target(sc); t[k] = (t[k] | 0) + d; if (!t[k]) delete t[k]; again(); break; } case 'tog': { const [sc, k] = splitSet(a), t = target(sc); t[k] ? delete t[k] : t[k] = 1; again(); break; }
     case 'resetm': S.G = {}; S.D = {}; S.sit = { precise: '' }; S.wm = {}; S.app = {}; draw(); break;
     case 'lost': { const k = a.slice(5); S.lost[k] = Math.max(0, (S.lost[k] | 0) + d); draw(); break; }
@@ -846,20 +927,70 @@ document.addEventListener('click', e => {
     case 'calc': calc(); $('resultado').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); break;
     case 'bell': { const [, i, k] = a.split(':'); bell(i, k); break; } case 'bx': bell(DR.i, DR.k, a.includes('=') ? +a.split('=')[1] : DR.x + d); break;
     case 'update': dlg.close(); update(); break;
+    case 'lnew': newDlg(); break; case 'limp': impDlg(); break; case 'lopen': openList(a.slice(6)); break;
+    case 'lmake': { const f = $('nf').value; if (!f) { $('nf').focus(); break; } const l = { id: ++uidc, name: $('nn').value.trim() || nice(f), fac: f, st: [] }; S.lists.unshift(l); openList(l.id); break; }
+    case 'ldo': doImport(); break; case 'ldup': { const l = curL(), c = JSON.parse(JSON.stringify(l)); c.id = ++uidc; c.name += ' (copia)'; c.st = l.st.map(cloneSt); S.lists.unshift(c); OL = c.id; draw(); break; }
+    case 'ldel': if (b.dataset.ok) { S.lists = S.lists.filter(l => l !== curL()); OL = null; dlg.close(); draw(); } else { b.dataset.ok = 1; b.textContent = '¿Borrar? Pulsa otra vez'; } break;
+    case 'lwarn': delete curL().warn; draw(); break; case 'ltog': { const k = 'l' + a.slice(5); openD.has(k) ? openD.delete(k) : openD.add(k); listView(); break; }
+    case 'luse': { const [, sd, i] = a.split(':'); useSt(sd, curL(), +i, b); break; } case 'fromlist': { const [, id, i] = a.split(':'), d = DR; useSt(d.side, LL(id), +i, null, d); break; }
+    case 'lsplit': { const u = a.slice(7), L = curL(); for (const s of [...L.st]) { const l = s.leaders.find(x => String(x.uid) === u); if (l) { s.leaders = s.leaders.filter(x => x !== l); delete s.c; L.st.splice(L.st.indexOf(s) + 1, 0, { body: l, leaders: [] }); } } draw(); break; }
   }
 });
 function splitSet(a) { const s = a.slice(4), i = s.lastIndexOf(':'); return [s.slice(0, i), s.slice(i + 1)]; }
 document.addEventListener('change', e => {
   const t = e.target, c = t.dataset.c; if (t.id === 'imp') return void imp([...t.files]); if (t.id === 'pl') { S.leg = t.checked; save(); return void list(); }
-  if (!c) return; if (c === 'pf') { DR.fac = t.value; list(); } else if (c === 'bell') bell(t.value, null);
-  else if (c.startsWith('enh:')) { const u = U(c.slice(4)); for (const s of ['atk', 'def']) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) if (n.enh && n.kind !== 'group') delete u.sel[n.key]; if (t.value) u.sel[t.value] = 1; draw(); }
+  if (!c) return; if (c === 'pf') { DR.fac = t.value; list(); } else if (c === 'bell') bell(t.value, null); else if (c === 'ren') { curL().name = t.value.trim() || 'Lista'; draw(); } else if (c.startsWith('join:')) joinSt(+c.slice(5), +t.value); else if (c === 'ifile') { t.files[0]?.text().then(x => { $('itx').value = x; }); }
+  else if (c.startsWith('enh:')) { const u = U(c.slice(4)); for (const s of SD) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) if (n.enh && n.kind !== 'group') delete u.sel[n.key]; if (t.value) u.sel[t.value] = 1; delete u.lp; draw(); }
   else if (c.startsWith('set:')) { const [sc, k] = splitSet(c), o = target(sc); const v = t.value; if (!v || v === '0' || (/^crit/.test(k) && v === '6')) delete o[k]; else o[k] = /^(sus|mortals|precise)$/.test(k) ? v : +v; if (k === 'precise') o[k] = v; again(); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'pq') list(); });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (k) e.target.open ? openD.add(k) : openD.delete(k); }, true);
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (OL) { OL = null; draw(); } });
 addEventListener('resize', () => { if (dlg.open && DR?.t === 'bell') bell(DR.i, DR.k, DR.x); });
 $('bUpd').onclick = update; $('bData').onclick = dataDlg;
+// ---------- listas ----------
+const stN = s => [...s.leaders.map(l => l.name), s.body.name].join(' + ');
+const cloneSt = s => { const c = u => ({ ...JSON.parse(JSON.stringify(u)), uid: ++uidc }); return { body: c(s.body), leaders: s.leaders.map(c), ...(s.c ? { c: { ...s.c } } : {}) }; };
+const facOpts = f => facs().map(p => [nice(p), p]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, p]) => `<option value="${esc(p)}" ${p === f ? 'selected' : ''}>${esc(n)}</option>`).join('');
+const totL = l => l.st.reduce((a, s) => a + (s.c?.p || 0), 0);
+function cacheL() { const l = curL(); if (l) V.lst.forEach(v => { if (v.units.every(p => p.r)) v.st.c = { n: v.units.reduce((a, p) => a + p.r.count, 0), p: v.units.reduce((a, p) => a + (p.u.lp || p.r.pts), 0) }; }); }
+function drawLists() { if (OL) { cacheL(); save(); } $('lls').innerHTML = S.lists.map(l => `<button class="lc" data-a="lopen:${l.id}"><b>${esc(l.name)}</b><span class="mut">${esc(nice(l.fac))} · ${l.st.length} ${l.st.length === 1 ? 'unidad' : 'unidades'} · ${totL(l)} pts</span></button>`).join('') || '<p class="mut" style="margin:0">Crea tu lista o importa la de la app oficial, y luego elige de ahí quién ataca y quién defiende.</p>'; }
+async function openList(id) { OL = id; DR = { t: 'list' }; build(); listView(); try { await restore(); } catch { } if (String(OL) === String(id)) draw(); }
+function listView() {
+  const l = curL(); if (!l) return; const top = dlg.open && DR?.t === 'list' ? dlg.scrollTop : 0; DR = { t: 'list' };
+  const bodies = V.lst.map((v, i) => ({ v, i })), eq = p => { const o = p.o; if (!o || !p.x) return []; return bodies.filter(b => b.v.units[0].x && b.v.units[0] !== p && leadersFor(o.s, [p.x], b.v.units[0].x).length); };
+  openDlg(l.name, `<div class="row"><input id="ln" data-c="ren" aria-label="Nombre de la lista" value="${esc(l.name)}"></div><p class="mut" style="margin:8px 0">${esc(nice(l.fac))} · <b>${totL(l)} pts</b> · se guarda en este navegador</p>
+  ${l.warn?.length ? `<div class="warn"><b>Revisa esto de la importación</b><br>${l.warn.map(esc).join('<br>')}<div class="row" style="margin-top:8px"><button data-a="lwarn">Entendido</button></div></div>` : ''}
+  <button data-a="pick:lst:new" style="margin-bottom:12px">+ Añadir unidad</button>
+  ${V.lst.map((v, i) => { const k = v.st.body.uid, op = openD.has('l' + k), c = v.st.c, J = !v.st.leaders.length ? eq(v.units[0]) : []; return `<div class="lu"><b>${esc(stN(v.st))}</b> <span class="mut">${c ? c.n + ' minis · ' + c.p + ' pts' : 'Cargando…'}</span><div class="row"><button class="a" data-a="luse:atk:${i}">Ataca</button><button class="d" data-a="luse:def:${i}">Defiende</button><button data-a="ltog:${k}" aria-expanded="${op}">${op ? 'Cerrar' : 'Editar'}</button></div>
+  ${op ? `<div class="side" style="margin-top:10px">${v.units.map((p, n) => uHtml(p, v, 'lst', n > 0) + (n ? `<div class="u led" style="border:0;padding-top:0"><button data-a="lsplit:${p.u.uid}">Separar de la unidad</button></div>` : '')).join('')}<div class="u led"><button data-a="pick:lst:lead:${k}">+ Añadir personaje que la lidere</button>${J.length ? `<label class="fl">Unir este personaje a<select data-c="join:${i}"><option value="-1">Elige unidad</option>${J.map(b => `<option value="${b.i}">${esc(stN(b.v.st))}</option>`).join('')}</select></label>` : ''}</div></div>` : ''}</div>`; }).join('') || '<p>La lista está vacía. Añade tu primera unidad.</p>'}
+  <div class="row" style="border-top:1px solid var(--ln);padding-top:14px"><button data-a="ldup">Duplicar lista</button><button data-a="ldel">Borrar lista</button></div>`); dlg.scrollTop = top;
+}
+function joinSt(i, j) { if (j < 0) return; const L = curL(), a = L.st[i], b = L.st[j], o = stores.get(b.body.fac), r = leadersFor(o.s, [findU(o, a.body)], findU(o, b.body))[0]; b.leaders.push({ ...a.body, role: r?.role || 'Líder' }); delete b.c; L.st = L.st.filter(s => s !== a); draw(); }
+async function useSt(side, l, i, btn, d) {
+  const c = cloneSt(l.st[i]); if (side === 'atk' && d?.what === 'new') S.atk.push(c); else if (side === 'atk' && d?.what === 'body') S.atk = S.atk.map(s => String(s.body.uid) === String(d.uid) ? c : s); else S[side] = [c];
+  S.fac[side] = 'list:' + l.id; if (side === 'def') { S.lost = {}; S.sit.precise = ''; }
+  try { await restore(); } catch { } if (side === 'atk') { build(); const w = V.atk.at(-1)?.units.flatMap(p => p.r?.weapons || []) || []; if (S.mode === 'r' && w.length && !w.some(z => z.ranged)) S.mode = 'm'; }
+  if (btn) { draw(); const b = dlg.querySelector(`[data-a="luse:${side}:${i}"]`); if (b) b.textContent = side === 'atk' ? 'Ataca ✓' : 'Defiende ✓'; } else { dlg.close(); draw(); }
+}
+function newDlg() { DR = { t: 'new' }; openDlg('Crear lista', `<label class="fl" style="margin-top:0">Nombre<input id="nn" placeholder="Mi lista" autocomplete="off"></label><label class="fl">Facción<select id="nf"><option value="">Elige facción</option>${facOpts('')}</select></label><button data-a="lmake" style="margin-top:14px;background:var(--ok);color:#1b1a18">Crear lista</button>`); }
+function impDlg() { DR = { t: 'imp' }; openDlg('Importar lista', `<p class="mut" style="margin:0 0 8px">En la app de Warhammer 40,000, exporta la lista como texto y pégala aquí.</p><textarea id="itx" aria-label="Texto de la lista" placeholder="Mi lista (2000 points)…"></textarea><label class="fl">O elige un archivo de texto<input type="file" data-c="ifile" accept=".txt,text/plain"></label><label class="fl">Facción<select id="ifa"><option value="">Detectar sola</option>${facOpts('')}</select></label><button data-a="ldo" id="ibt" style="margin-top:14px;background:var(--ok);color:#1b1a18">Importar</button><p id="ims" role="status"></p>`); }
+async function doImport() {
+  const ms = t => { if ($('ims')) $('ims').textContent = t; }, bt = $('ibt'), P = parseList($('itx').value), f = $('ifa').value || guessFaction(P.head, facs());
+  if (!P.units.length) return ms('No encuentro unidades. Cada una debe llevar sus puntos, por ejemplo «Boyz (85 points)».'); if (!f) return ms('No reconozco la facción. Elígela en el desplegable y vuelve a pulsar Importar.');
+  bt.disabled = true; try {
+    ms('Cargando ' + nice(f) + '…'); const o = await faction(f), warn = [], G = {}, L = { id: ++uidc, name: P.name || nice(f), fac: f, st: [] }; let i = 0;
+    for (const w of P.units) {
+      ms(`Leyendo ${++i} de ${P.units.length}: ${w.name}`); await new Promise(r => setTimeout(r)); const x = matchUnit(o.units, w.name); if (!x) { warn.push(w.name + ': no está en los datos de ' + nice(f)); continue; }
+      const r = fitUnit(o.s, x, o.catId, w); if (r.warn.length) warn.push(x.name + ': ' + r.warn.join(', '));
+      const u = { uid: ++uidc, fac: f, id: x.id, tid: x.tid, name: x.name, sel: r.sel, use: {}, lp: w.pts }; const s = { u, x, w };
+      if (w.grp) (G[w.grp] ||= []).push(s); if (!w.grp || G[w.grp].length === 1) L.st.push(w.grp ? { g: w.grp } : { body: u, leaders: [] });
+    }
+    L.st = L.st.flatMap(s => { if (!s.g) return [s]; const g = G[s.g], b = g.find(z => z.w.att === 'bodyguard') || g.find(z => g.some(y => y !== z && leadersFor(o.s, [y.x], z.x).length)) || g.at(-1); return [{ body: b.u, leaders: g.filter(z => z !== b).map(z => ({ ...z.u, role: z.w.att === 'support' ? 'Apoyo' : 'Líder' })) }]; });
+    if (!L.st.length) { bt.disabled = false; return ms('Ninguna unidad coincide con ' + nice(f) + '. Comprueba la facción.'); }
+    if (warn.length) L.warn = warn; S.lists.unshift(L); openList(L.id);
+  } catch (e) { bt.disabled = false; ms(e.message); }
+}
 (async () => { build(); draw(); const ok = await loadIndex(); if (!ok && !(await allF()).length) say(offline()); if (S.atk.length || S.def.length) { await restore(); draw(); } })();
 }
 </script></body></html>
