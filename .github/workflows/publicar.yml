@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   schedule:
     - cron: "23 */6 * * *" # cada 6 horas mira si hay datos nuevos
+  workflow_run: # si Pages publica desde la rama (sin datos), se vuelve a publicar la version buena
+    workflows: [pages-build-deployment]
+    types: [completed]
   workflow_dispatch: # botón "Run workflow" para hacerlo al momento
 
 permissions:
