@@ -672,7 +672,8 @@ function fitUnit(store, x, catId, want, head = [], tr = {}) {
 // ---------- Aplicación ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const f1 = x => x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), pct = x => (x > 0 && x < .001 ? '<0,1' : (x * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })) + ' %';
-const SRC = 'https://files.data-ark.dev/wh40k-11e/', BASES = (location.protocol.startsWith('http') ? ['./wh40k-11e/'] : []).concat(SRC), GST = 'Warhammer 40,000.json';
+const SRC = 'https://files.data-ark.dev/wh40k-11e/', BASES = (() => { // copia junto a la web; si falta, la de la rama «datos» del mismo repositorio
+  const l = location.protocol.startsWith('http') ? ['./wh40k-11e/'] : [], m = location.hostname.match(/^([\w-]+)\.github\.io$/i), rp = location.pathname.split('/')[1]; if (m && rp) l.push(`https://raw.githubusercontent.com/${m[1]}/${rp}/datos/wh40k-11e/`); return [...l, SRC]; })(), GST = 'Warhammer 40,000.json';
 const S0 = () => ({ atk: [], def: [], mode: 'r', G: {}, D: {}, sit: { precise: '' }, wm: {}, app: {}, oa: [], od: [], lost: {}, fac: {}, lists: [], tr: {} });
 const SD = ['atk', 'def', 'lst']; let OL = null; // OL: lista abierta
 let S = S0(), INDEX = null, BASE = null, R = null, ran = false, V = null, uidc = Date.now() % 1e9;
@@ -690,7 +691,7 @@ const getF = async p => mem.get(p) || await dbDo('readonly', s => s.get(p)) || n
 const allF = async () => { const a = await dbDo('readonly', s => s.getAllKeys()) || []; return [...new Set([...a, ...mem.keys()])]; };
 
 async function loadIndex(force) {
-  let err; for (const b of BASE ? [BASE] : BASES) try {
+  let err; for (const b of BASES) try {
     const r = await fetch(b + 'index.json' + (force ? '?t=' + Date.now() : ''), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json(); if (!j.files) throw new Error('índice no válido'); BASE = b; INDEX = j; try { localStorage.setItem('c40k-idx', JSON.stringify({ j, t: Date.now() })); } catch { } await merge(); return true;
   } catch (e) { err = e; }
@@ -701,7 +702,7 @@ async function merge() { for (const p of await allF()) if (!INDEX.files.some(f =
 async function file(path, prog) { // texto del catálogo: copia local si es la versión del índice
   const c = await getF(path), i = INDEX.files.find(f => f.path === path); if (c && (c.md5 === i?.md5 || !BASE)) return c;
   if (!BASE) { if (c) return c; throw new Error('Falta «' + path + '»'); }
-  try { const r = await fetch(BASE + encodeURIComponent(path), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); const text = await r.text(); prog && prog(text.length); const o = { path, md5: i?.md5, text, t: Date.now() }; await putF(o); return o; }
+  try { let r, er; for (const b of [BASE, ...BASES.filter(b => b !== BASE && b !== SRC)]) { try { r = await fetch(b + encodeURIComponent(path), { cache: 'no-store' }); if (r.ok) break; er = new Error('HTTP ' + r.status); } catch (e) { er = e; } r = null; } if (!r) throw er; const text = await r.text(); prog && prog(text.length); const o = { path, md5: i?.md5, text, t: Date.now() }; await putF(o); return o; }
   catch (e) { if (c) return c; throw new Error('No se pudo descargar «' + path + '» (' + e.message + ')'); }
 }
 const parsed = new Map(), stores = new Map(), pend = new Map(); 

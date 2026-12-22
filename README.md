@@ -28,6 +28,7 @@ GitHub desactiva las tareas programadas de un repositorio público tras 60 días
 | Archivo | Para qué sirve |
 | --- | --- |
 | `index.html` | La web completa |
+| Rama `datos` | Copia de reserva de los datos; la crea la tarea y la web la usa si falta la principal |
 | `descargar_datos.py` | Copia los datos y comprueba que llegan íntegros |
 | `.github/workflows/publicar.yml` | Tarea que descarga y publica |
 

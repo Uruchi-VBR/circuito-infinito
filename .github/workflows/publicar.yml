@@ -11,7 +11,7 @@ on:
   workflow_dispatch: # botón "Run workflow" para hacerlo al momento
 
 permissions:
-  contents: read
+  contents: write # para guardar la copia en la rama «datos»
   pages: write
   id-token: write
 
@@ -36,6 +36,16 @@ jobs:
         env:
           PAGINA: ${{ steps.pages.outputs.base_url }}
           SOLO_SI_CAMBIA: ${{ github.event_name == 'schedule' }}
+      - name: Guardar una copia en la rama datos
+        if: steps.datos.outputs.publicar == 'true'
+        run: |
+          cp -r sitio/wh40k-11e "$RUNNER_TEMP/wh40k-11e"
+          cd "$(mktemp -d)" && git init -q -b datos && cp -r "$RUNNER_TEMP/wh40k-11e" .
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Copia de los datos"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" datos
+        env:
+          TOKEN: ${{ github.token }}
       - if: steps.datos.outputs.publicar == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
