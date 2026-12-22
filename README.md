@@ -13,7 +13,7 @@ Si subiste los archivos antes del paso 2, la primera ejecución falla. Entra en 
 
 ## Listas
 
-En **Listas** puedes crear una lista o importar la que exporta como texto la app de Warhammer 40,000 (en cualquier idioma), con sus personajes unidos, armas y mejoras. Luego eliges de ahí quién ataca y quién defiende. Se guardan en el navegador de cada dispositivo.
+En **Listas** puedes crear una lista o importar la que exporta como texto la app de Warhammer 40,000, con sus personajes unidos, armas y mejoras. Luego eliges de ahí quién ataca y quién defiende. Se guardan en el navegador de cada dispositivo.
 
 ## Actualizar los datos
 
