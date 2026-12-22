@@ -427,12 +427,53 @@ function leadersFor(store, units, body) {
   const out = [], bn = body.name.replace(/\s*\[.*?\]/g, '').toUpperCase();
   for (const u of units) {
     if (u.tid === body.tid) continue; let role = null;
-    for (const a of [...arr(u.t.associations), ...arr(u.raw.associations)]) if (/^(Leading|Support)/.test(a.name || '')) { const r = okg({ type: 'and', conditions: a.conditions, conditionGroups: a.conditionGroups }); if (r === true) role = /^Support/.test(a.name) ? 'Apoyo' : 'Líder'; }
+    for (const a of [...arr(u.t.associations), ...arr(u.raw.associations)]) if (a.action === 'group' || /^(Leading|Support)/.test(a.name || '')) { const r = okg({ type: 'and', conditions: a.conditions, conditionGroups: a.conditionGroups }); if (r === true) role = /^Leading/.test(a.name) ? 'Líder' : /^(Supporting|Attached)$/.test(a.name) ? 'Apoyo' : 'Acompañante'; }
     if (!role) for (const p of arr(u.t.profiles)) if (/^(Leader|Support)$/i.test(p.name)) { const tx = clean(CH(p).Description || '').toUpperCase().split(/\n|,|■|▪|•|- /).map(x => x.trim().replace(/[.*]/g, '')); if (tx.includes(bn)) role = /support/i.test(p.name) ? 'Apoyo' : 'Líder'; }
     if (role) out.push({ u, role });
   }
   return out;
 }
+
+// ---------- quién puede unirse a quién ----------
+const attach = (o, x, b) => { const m = o.att ||= new Map(), k = x.tid + '|' + b.tid; if (!m.has(k)) { const r = x.tid === b.tid ? '' : leadersFor(o.s, [x], b)[0]?.role || ''; m.set(k, r !== 'Acompañante' && b.t.type === 'model' && b.catNames.some(c => /^character$/i.test(c)) ? '' : r); } return m.get(k); }; // a un personaje suelto no se le puede liderar
+const joiners = o => o.jn ||= o.units.filter(u => arr(u.t.associations).length || arr(u.raw.associations).length || arr(u.t.profiles).some(p => /^(Leader|Support)$/i.test(p.name)));
+const bodiesOf = (o, x) => { const m = o.bod ||= new Map(); if (!m.has(x.tid)) m.set(x.tid, joiners(o).some(u => u.tid === x.tid) ? o.units.filter(b => attach(o, x, b)) : []); return m.get(x.tid); };
+const leadsOf = (o, b) => { const m = o.led ||= new Map(); if (!m.has(b.tid)) m.set(b.tid, joiners(o).filter(u => attach(o, u, b))); return m.get(b.tid); };
+const roleOf = (o, x) => { const b = bodiesOf(o, x)[0]; return b ? attach(o, x, b) : leadsOf(o, x).length ? 'Escolta' : ''; };
+function room(o, X, b, u) { // ¿queda hueco en b para u?
+  const on = X.filter(y => y !== b && attach(o, y, b)); let hit = false;
+  for (const c of [...arr(b.t.constraints), ...arr(b.raw.constraints)]) if (c.field === 'associations' && c.type === 'max' && c.scope === 'self') {
+    const any = !c.childId || c.childId === 'any', rl = { Leader: 'Líder', Support: 'Apoyo' }[c.childName], is = y => any || y.cats.has(c.childId) || y.tid === c.childId || !!rl && attach(o, y, b) === rl; if (!is(u)) continue; if (!any) hit = true;
+    let v = +c.value; for (const m of arr(b.t.modifiers)) if (m.field === c.id) v = Math.max(v, m.type === 'set' ? +m.value : m.type === 'increment' ? +c.value + +m.value : v);
+    if (on.filter(is).length >= v) return false;
+  }
+  return hit || on.filter(y => attach(o, y, b) === attach(o, u, b)).length < 1;
+}
+// Papel con el que u puede entrar en el grupo X ('' = no puede)
+function canAdd(o, X, u) {
+  if (X.some(x => x.tid === u.tid)) return '';
+  for (const b of X) { const r = attach(o, u, b); if (r && room(o, X, b, u)) return r; }
+  const free = X.filter(x => !X.some(b => b !== x && attach(o, x, b))); // los que aún no van con nadie
+  if (free.length && free.every(x => attach(o, x, u)) && free.every((x, i) => room(o, [u, ...free.slice(0, i)], u, x))) return 'Escolta';
+  if (free.length === X.length && X.length && free.every(x => bodiesOf(o, x).length)) { // dos personajes que comparten escolta
+    const r = roleOf(o, u); if (r && r !== 'Escolta' && !X.some(x => roleOf(o, x) === r) && bodiesOf(o, X[0]).some(b => X.every(x => attach(o, x, b)) && attach(o, u, b))) return r;
+  }
+  return '';
+}
+const ROLES = ['Escolta', 'Líder', 'Apoyo', 'Acompañante'];
+function options(o, X) {
+  const pool = new Set(); for (const x of X) { bodiesOf(o, x).forEach(u => pool.add(u)); leadsOf(o, x).forEach(u => pool.add(u)); }
+  if (X.length === 1) for (const b of bodiesOf(o, X[0])) leadsOf(o, b).forEach(u => pool.add(u));
+  return o.units.filter(u => pool.has(u)).map(u => ({ u, role: canAdd(o, X, u) })).filter(z => z.role);
+}
+// Destacamento al que pertenece una mejora (sale de sus condiciones)
+function detOf(store, n) {
+  const bare = /^enhancements?( - upgrades)?$/i; for (let p = n.parent; p && p.enh; p = p.parent) if (!bare.test(p.name)) return p.name.replace(/ enhancements?$/i, '');
+  const f = o => [...arr(o.conditions), ...arr(o.conditionGroups).flatMap(f), ...(o.childId ? [o] : [])]; const out = [];
+  for (const q of [n, n.parent]) for (const e of q?.mods || []) if (e.m.field === 'hidden') for (const c of [...f(e.m), ...e.g.flatMap(f)]) if (c.childId) { const t = store.ids.get(c.childId); const nm = plain(t?.name || c.childName); if (t && t.type === 'upgrade' && nm && nm !== n.name) out.push(nm); }
+  return [...new Set(out)][0] || '';
+}
+const costOf = n => { let v = 0; for (const s of n.src) for (const c of arr(s.costs)) if (c.typeId === '51b2-306e-1021-d207') v += +c.value || 0; return v; };
 // ---------- Motor de simulación (secuencia de ataque de 11ª edición) ----------
 function rng(a) { let b = 0x9e3779b9, c = 0x243f6a88, d = 1; return () => { a |= 0; b |= 0; c |= 0; const t = (a + b | 0) + d | 0; d = d + 1 | 0; a = b ^ b >>> 9; b = c + (c << 3) | 0; c = (c << 21 | c >>> 11); c = c + t | 0; return (t >>> 0) / 4294967296; }; }
 const ST = ['att', 'hit', 'wnd', 'uns', 'dmg', 'ign', 'los', 'kil'];
@@ -542,49 +583,61 @@ function mkLine(w, n, sit, df, ...mods) {
 const nrm = s => plain(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/\[.*?\]/g, '').replace(/'/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const stem = s => nrm(s).replace(/^the /, '').split(' ').map(w => w.length > 3 ? w.replace(/(?<!s)s$/, '') : w).join(' ');
 const baseName = s => plain(s).split(/\s+w\/|\s+with\s+/i)[0];
-const PTS = '(?:points|point|pts|pt|puntos|punkte|punti)';
-const SECT = /^(attached units?( \d+)?|characters?|battleline|dedicated transports?|other datasheets|allied units|epic heroe?s?|infantry|vehicles?|monsters?|mounted|fortifications?|beasts?|swarms?|unidades (unidas|vinculadas)|personajes?)\s*:?$/i;
+const LEAD = /leader|l[ií]der|meneur|dirigeant|chef|anf[uü]hrer|capo|comandante|condottier|przyw[oó]d|dow[oó]d|лидер|командир|リーダー|指揮|领袖|領袖|리더|지휘/i, SUPP = /support|apoyo|soutien|appui|unterst[uü]tz|supporto|wsparci|поддерж|支援|サポート|지원/i, BODY = /bodyguard|escolta|guardaespaldas|garde|escorte|leibw[aä]ch|guardia|scorta|ochron|охран|телохран|護衛|ボディガード|护卫|경호|호위/i;
+const WARL = /^(warlord|se[nñ]or de la guerra|seigneur de guerre|kriegsherr|kriegsmeister|signore della guerra|condottiero|wódz|военачальник|полководец|ウォーロード|战将|戰將|워로드)$/i;
+const PRE = /^(?:[A-Za-z]{2,5}\d+:\s*)?(?:(\d+)\s*[x×]?\s+)?(.+?)\s*[\[(]\s*(\d[\d.,\s'’]*?)\s*(\p{L}[\p{L}\p{M}.]*)\s*[\])]\s*(?::\s*(.*))?$/u;
+// Se apoya en la estructura del texto (puntos entre paréntesis, viñetas, números) y no en el idioma
 function parseList(txt) {
   const out = { name: '', pts: 0, head: [], units: [] }; let cur = null, grp = '', body = false;
-  for (const raw of txt.replace(/\r/g, '').replace(/\t/g, '    ').split('\n')) {
-    const line = raw.replace(/\u00a0/g, ' ').replace(/\*\*|^#+\s*/g, ''), t = line.trim(); if (!t || /^[-=+]{3,}$/.test(t)) continue;
-    if (/^exported with|^exportado|^created with|^generated by/i.test(t)) continue;
-    let m; const b = /^\s*[•◦●○▪■\-–*·]\s+/.exec(line), bare = !b;
-    if (bare && SECT.test(t)) { grp = (m = t.match(/^attached unit (\d+)/i)) ? 'a' + m[1] : ''; body = true; cur = null; continue; }
-    if (m = t.match(/^(?:[•◦\-]\s*)?attached as:?\s*(leader|support|bodyguard)/i)) { if (cur) cur.att = m[1].toLowerCase(); continue; }
-    m = bare && t.match(new RegExp('^(?:[A-Za-z]{2,5}\\d+:\\s*)?(?:(\\d+)\\s*x?\\s+)?(.+?)\\s*[\\[(]\\s*([\\d.,\\s]+)\\s*' + PTS + '\\s*[\\])]\\s*(?::\\s*(.*))?$', 'i'));
-    if (m) {
-      const pts = +m[3].replace(/\D/g, ''), nm = m[2].trim();
-      if (/^(strike force|incursion|onslaught|combat patrol|asalto|fuerza de)/i.test(nm)) { out.head.push(nm); continue; }
-      if (!out.name && !out.units.length && !body) { out.name = nm; out.pts = pts; continue; }
-      out.units.push(cur = { name: nm, pts, n: +m[1] || 0, grp, att: '', items: [], enh: [] }); if (m[4]) inline(cur, m[4], 99); continue;
+  const B = /^\s*[•◦●○▪■‣∙・\-–*·]\s+/, L = txt.replace(/\r/g, '').replace(/\t/g, '    ').replace(/[（［]/g, ' (').replace(/[）］]/g, ')').replace(/：/g, ': ').replace(/[\u00a0\u202f\u3000]/g, ' ').split('\n').map(s => s.replace(/\*\*|^#+\s*/g, '')).filter(s => s.trim() && !/^\s*[-=+_]{3,}\s*$/.test(s) && !/v\d+\.\d+\.\d+/i.test(s) && !/^\s*(exported with|created with|generated by)/i.test(s));
+  // cabecera: acaba en la línea del tamaño de batalla, «Fuerza de Choque (2000 puntos)»
+  let st = 0; for (let i = 1, n = Math.min(L.length, 14); i < n && !B.test(L[i]); i++) { const m = L[i].trim().match(PRE); if (m && !B.test(L[i + 1] || "") && [500, 1000, 1500, 2000, 3000].includes(+m[3].replace(/\D/g, '')) && !m[1]) { st = i + 1; break; } }
+  if (st) { const m = L[0].trim().match(PRE); out.name = m ? m[2].trim() : L[0].trim(); out.pts = m ? +m[3].replace(/\D/g, '') : 0; out.head = L.slice(1, st - 1).map(s => s.trim()); body = true; }
+  for (const line of L.slice(st)) {
+    const t = line.trim(), b = B.exec(line); let m;
+    if (!b && (m = t.match(PRE))) {
+      const pts = +m[3].replace(/\D/g, ''), nm = m[2].trim(); if (!out.name && !out.units.length && !body && !m[1] && !m[5] && !/^[A-Za-z]{2,5}\d+:/.test(t)) { out.name = nm; out.pts = pts; continue; }
+      out.units.push(cur = { name: nm, pts, n: +m[1] || 0, grp, att: '', items: [], enh: [] }); if (m[5]) inline(cur, m[5], 99); continue;
     }
-    if (!cur) { if (!out.units.length) { if (!out.name && !out.head.length && !body && !/^\+/.test(t)) out.name = t; out.head.push(t); } continue; }
-    const s = t.replace(/^[•◦●○▪■\-–*·]\s+/, '');
-    if (m = s.match(/^enhancements?:?\s*(.+)$/i)) { cur.enh.push(m[1].replace(/\s*\(.*?\)\s*$/, '').replace(/^\+?\d+\s*x\s*/, '')); continue; }
-    if (/^warlord$/i.test(s)) continue;
+    if (!b && line === line.trimStart() && !/^\d/.test(t)) { // título de sección o de unidad adjunta
+      if (st || body || out.units.length) { grp = (m = t.match(/^\D+?\s*(\d+)\s*:?$/)) ? 'a' + m[1] : ''; cur = null; body = true; continue; }
+      if (!out.name && !out.head.length && !/^\+/.test(t)) out.name = t; if (/^(attached|character|battleline|epic hero)/i.test(t)) body = true; out.head.push(t); if (m = t.match(/^attached unit (\d+)/i)) grp = 'a' + m[1]; continue;
+    }
+    if (!cur) continue; const s = t.replace(B, ''); if (WARL.test(s)) continue;
     const col = line.length - line.trimStart().length + (b ? b[0].trimStart().length : 0);
-    m = s.match(/^(\d+)\s*x?\s+([^:]+?)(?:\s*:\s*(.+))?$/i); if (m) { cur.items.push({ n: +m[1], name: m[2].trim(), col }); if (m[3]) inline(cur, m[3], col + 2); }
-    else if (/,/.test(s)) inline(cur, s, col); else cur.items.push({ n: 1, name: s, col });
+    if (!/^\d/.test(s) && (m = s.match(/^([^:]+?)\s*:\s*(.+)$/))) {
+      if (/^attached as/i.test(s) || grp && !cur.items.length && !cur.enh.length && !cur.att && [LEAD, SUPP, BODY].some(r => r.test(m[2]))) { cur.att = SUPP.test(m[2]) ? 'support' : BODY.test(m[2]) ? 'bodyguard' : LEAD.test(m[2]) ? 'leader' : ''; continue; }
+      if (/^(wargear|weapons?|equip|armas|armes|ausr|equipagg)/i.test(m[1])) inline(cur, m[2], col); else cur.enh.push(m[2].replace(/\s*\([^)]*\)\s*$/, '').replace(/^\+?\d+\s*[x×]\s*/, '')); continue;
+    }
+    m = s.match(/^(\d+)\s*[x×]?\s*([^:]+?)(?:\s*:\s*(.+))?$/i); if (m) { cur.items.push({ n: +m[1], name: m[2].trim(), col }); if (m[3]) inline(cur, m[3], col + 2); }
+    else if (/,/.test(s)) inline(cur, s, col); else cur.items.push({ n: 1, name: s, col, loose: true });
   }
-  function inline(u, s, col) { let k = 1; for (let p of s.split(/,(?![^(]*\))/)) { p = p.trim(); let m = p.match(/^(\d+)\s+with\s+(.+)$/i); if (m) { k = +m[1]; p = m[2]; } if (!p || /^warlord$/i.test(p)) continue; if (m = p.match(/^enhancement:?\s*(.+)/i)) { u.enh.push(m[1]); continue; } m = p.match(/^(\d+)\s*x?\s+(.+)$/i); u.items.push({ n: m ? +m[1] : k, name: m ? m[2] : p, col }); } }
+  function inline(u, s, col) { let k = 1; for (let p of s.split(/,(?![^(]*\))/)) { p = p.trim(); let m = p.match(/^(\d+)\s+with\s+(.+)$/i); if (m) { k = +m[1]; p = m[2]; } if (!p || WARL.test(p)) continue; if (m = p.match(/^enhancement:?\s*(.+)/i)) { u.enh.push(m[1]); continue; } m = p.match(/^(\d+)\s*[x×]?\s+(.+)$/i); u.items.push({ n: m ? +m[1] : k, name: m ? m[2] : p, col, loose: !m }); } }
   for (const u of out.units) u.items.forEach((x, i) => { const y = u.items[i + 1]; x.kids = !!y && y.col > x.col; });
   return out;
 }
-const FALIAS = [[/^(asuryani|aeldari|ynnari|craftworlds?)/, 'Craftworlds'], [/imperial agents|agents of the imperium/, 'Agents of the Imperium'], [/heretic astartes|chaos space marines/, 'Chaos Space Marines'], [/legiones daemonica|chaos daemons/, 'Chaos Daemons'], [/^adeptus astartes|^space marines/, 'Space Marines'], [/genestealer cults?/, 'Genestealer Cults'], [/^tau empire|^t au/, "T'au Empire"]];
+// nombres de facción en español, francés, alemán, italiano e inglés (texto ya sin acentos ni apóstrofos)
+const FALIAS = [
+  [/hijos del emperador|enfants de lempereur|kinder des imperators|figli dellimperatore|emperors? children/, "Emperor's Children"], [/guardia de la muerte|garde de la mort|todesgarde|guardia della morte|death guard/, 'Death Guard'], [/(mil|mille|tausend) (hijos|fils|sohne|figli)|thousand sons/, 'Thousand Sons'], [/devoradores de mundos|devoreurs de mondes|weltenfresser|divoratori di mondi|world eaters/, 'World Eaters'],
+  [/(marines?|marine) (espaciales? )?(del|du|des) (caos|chaos)|chaos space marines|space marines? (del|du|des) (caos|chaos)|heretic astartes|astartes hereti/, 'Chaos Space Marines'], [/(demonios?|demons?|demoni|damonen) (del|du|des) (caos|chaos)|chaosdamonen|chaos daemons|legiones daemonica/, 'Chaos Daemons'], [/(caballeros|chevaliers|cavalieri|ritter) (del|du|des) (caos|chaos)|chaosritter|chaos knights/, 'Chaos Knights'],
+  [/lobos espaciales|loups de lespace|lupi siderali|space wolves/, 'Space Wolves'], [/angeles sangrientos|angeles de sangre|anges sanguin|angeli sanguinari|blood angels/, 'Blood Angels'], [/angeles oscuros|angeles tenebrosos|anges sombres|angeli oscuri|dark angels/, 'Dark Angels'], [/templarios negros|templiers noirs|schwarze templer|templari neri|black templars/, 'Black Templars'], [/caballeros grises|chevaliers gris|graue ritter|cavalieri grigi|grey knights/, 'Grey Knights'], [/guardianes de la muerte|guardia della morte|deathwatch/, 'Deathwatch'],
+  [/punos imperiales|imperial fists/, 'Imperial Fists'], [/manos de hierro|iron hands/, 'Iron Hands'], [/guardia del cuervo|raven guard/, 'Raven Guard'], [/^salamand/, 'Salamanders'], [/ultramarines?|ultramarini/, 'Ultramarines'], [/cicatrices blancas|white scars/, 'White Scars'], [/^(marines espaciales|space marines?|adeptus astartes)/, 'Space Marines'],
+  [/(caballeros|chevaliers|cavalieri) imperia|imperiale ritter|imperial knights/, 'Imperial Knights'], [/agent(es|s|en|i) (del|de l|dell|des )?.*imperi|agentes imperiales|agents imperiaux|imperial agents/, 'Agents of the Imperium'], [/sororitas/, 'Adepta Sororitas'], [/custodes/, 'Adeptus Custodes'], [/mechanicus/, 'Adeptus Mechanicus'], [/militarum/, 'Astra Militarum'],
+  [/^drukhari/, 'Drukhari'], [/^(asuryani|aeldari|ynnari|craftworlds?|mundos astronave)/, 'Craftworlds'], [/genestealer|symbiontenkult/, 'Genestealer Cults'], [/votann/, 'Leagues of Votann'], [/^necron/, 'Necrons'], [/^ork/, 'Orks'], [/^t ?au\b|\bt ?au$/, "T'au Empire"], [/^tyranid|^tiranid/, 'Tyranids']];
 function guessFaction(head, paths) { // la más concreta: un capítulo gana a Space Marines
-  let best = ''; for (const h of head) { const k = nrm(h); if (!k) continue; let p = paths.find(p => nrm(nice(p)) === k || nrm(p.replace(/\.json$/, '')) === k); if (!p) { const a = FALIAS.find(a => a[0].test(k)); if (a) p = paths.find(p => nice(p) === a[1]); } if (p && (!best || nice(best) === 'Space Marines')) best = p; } return best;
+  let best = ''; for (const h of head) { if (/\(\s*\d/.test(h)) continue; const k = nrm(h.replace(/^\+?\s*[^:]*:\s*/, '').replace(/^.* - /, '')); if (!k) continue; let p = paths.find(p => nrm(nice(p)) === k || nrm(p.replace(/\.json$/, '')) === k); if (!p) { const a = FALIAS.find(a => a[0].test(k)); if (a) p = paths.find(p => nice(p) === a[1]); } if (p && (!best || nice(best) === 'Space Marines')) best = p; } return best;
 }
 function matchUnit(units, name) {
   const k = nrm(name), s = stem(name), f = fn => units.find(u => !u.leg && fn(u)) || units.find(fn);
   return f(u => nrm(u.name) === k) || f(u => stem(u.name) === s) || (s.length > 5 ? f(u => stem(u.name).startsWith(s + ' ') || s.startsWith(stem(u.name) + ' ')) : null) || null;
 }
 // Busca la combinación de miniaturas y armas de la ficha que mejor reproduce lo escrito en la lista
-function fitUnit(store, x, catId, want) {
-  const root = makeNode(store, x.raw, 'entry', null, 0), env = { catId, group: [root] }, sel = {}, warn = [];
+function fitUnit(store, x, catId, want, head = [], tr = {}) {
+  const root = makeNode(store, x.raw, 'entry', null, 0), env = { catId, group: [root] }, sel = {}, warn = [], ask = [];
   const nodes = [...walk(root)].filter(n => !n.enh), all = [...walk(root)];
-  for (const e of want.enh) { const k = stem(e), n = all.find(n => n.enh && n.kind !== 'group' && (stem(n.name) === k || stem(n.name.replace(/\(.*?\)/g, '')) === stem(e.replace(/\(.*?\)/g, '')))); if (n) sel[n.key] = 1; else warn.push(e); }
+  for (const e of want.enh) { const k = stem(tr[nrm(e)] || e), n = all.find(n => n.enh && n.kind !== 'group' && (stem(n.name) === k || stem(n.name.replace(/\(.*?\)/g, '')) === stem(e.replace(/\(.*?\)/g, '')))); if (n) sel[n.key] = 1; else ask.push({ q: e }); }
   const mst = n => [stem(n.name), stem(baseName(n.name))], models = nodes.filter(n => n.type === 'model');
+  { const kn = new Set(nodes.flatMap(n => mst(n))); want = { ...want, items: want.items.filter(i => !i.loose || kn.has(stem(i.name))) }; }
   const W = {}, M = {}; let total = 0; for (const i of want.items) { const k = stem(i.name), isM = i.kids || (models.some(n => mst(n).includes(k)) && root.type !== 'model'); if (isM) { M[k] = (M[k] || 0) + i.n; total += i.n; } else W[k] = (W[k] || 0) + i.n; } if (!total && want.n > 1) total = want.n;
   const al = new Map(); for (const n of nodes) if (isSel(n) && n !== root && n.type !== 'model') { const { out } = rawProfiles(store, n), ns = [n.name, ...out.filter(q => /Weapons$/.test(q.p.typeName)).map(q => plain(q.p.name).replace(/^[➤\s]+/, '').split(' - ')[0])].map(stem); const k = [...new Set(ns.filter(z => W[z]))]; if (!k.length && out.some(q => /Weapons$/.test(q.p.typeName))) k.push(ns[0]); if (k.length) al.set(n, k); }
   const mk = new Map(models.map(n => [n, mst(n).find(z => M[z]) || '']));
@@ -598,9 +651,9 @@ function fitUnit(store, x, catId, want) {
   const climb = () => { for (let r = 0, go = best > 0; go && r < 60 && Date.now() - T0 < 2500; r++) {
     go = false; for (const c of nodes) {
       if (best <= 0) break; if (!isSel(c) || c === root || !c.lim || c.lim.hid) continue; const p = parentSel(c); if (!p || !p.n) continue; const L = c.lim, mx = Math.min(L.max, 99); if (mx <= L.min) continue;
-      const g = c.parent.kind === 'group' ? c.parent.children.filter(q => q !== c && q.kind !== 'group' && q.n > (q.lim?.min || 0)) : [];
+      const g = c.parent.kind === 'group' ? c.parent.children.filter(q => q !== c && q.kind !== 'group' && q.n > 0) : [];
       const st = [...new Set([1, Math.floor((p.n || 1) / 2), p.n, total ? total - cost.t : 0, ...(al.get(c) || []).map(k => W[k] ? W[k] - (cost.h[k] || 0) : 0)])].filter(z => z > 0);
-      for (const d of st) { if (c.n + d <= mx && tryIt([[c, c.n + d]])) { go = true; break; } if (c.n - d >= L.min && tryIt([[c, c.n - d]])) { go = true; break; } let ok = false; for (const q of g) { const k = Math.min(d, q.n - (q.lim?.min || 0)); if (k > 0 && c.n + k <= mx && tryIt([[q, q.n - k], [c, c.n + k]])) { ok = true; break; } } if (ok) { go = true; break; } }
+      for (const d of st) { if (c.n + d <= mx && tryIt([[c, c.n + d]])) { go = true; break; } if (c.n - d >= L.min && tryIt([[c, c.n - d]])) { go = true; break; } let ok = false; for (const q of g) { const k = Math.min(d, q.n); if (k > 0 && c.n + k <= mx && tryIt([[q, q.n - k], [c, c.n + k]])) { ok = true; break; } } if (ok) { go = true; break; } }
     }
   } };
   climb(); let g0 = { b: best, s: S1 }, sd = 11; const rn = k => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) % k;
@@ -610,13 +663,16 @@ function fitUnit(store, x, catId, want) {
     normalize(root, s, env, last); best = cost(); S1 = { ...s, ...save() }; climb(); if (best < g0.b - 1e-9) g0 = { b: best, s: S1 }; normalize(root, g0.s, env); }
   best = g0.b; S1 = g0.s;
   normalize(root, S1, env); cost(); for (const i of want.items) { const k = stem(i.name); if (W[k] && (cost.h[k] || 0) < W[k] && !/close combat weapon/.test(k) && !warn.includes(i.name)) warn.push(i.name); } if (total && cost.t !== total) warn.push(total + ' miniaturas (hay ' + cost.t + ')');
-  const out = {}; for (const e of want.enh.length ? all.filter(n => n.enh && sel[n.key]) : []) out[e.key] = 1; Object.assign(out, best > 0 || Object.keys(S1).length ? S1 : {}); return { sel: out, warn, cost: best };
+  // mejora con el nombre traducido: se deduce por lo que cuesta y por el destacamento de la lista
+  if (ask.length) { const base = readUnit(store, root, env).pts, pool = all.filter(n => n.enh && n.kind !== 'group'), hs = head.map(nrm).join(' | '), c = pool.map(n => ({ n, pts: costOf(n), det: detOf(store, n) }));
+    for (const a of ask) { const eq = c.filter(z => z.pts === want.pts - base), inD = eq.filter(z => z.det && hs.includes(nrm(z.det))), hit = inD.length === 1 ? inD : eq.length === 1 ? eq : null; if (hit) { sel[hit[0].n.key] = 1; a.ok = hit[0].n.name; } else a.c = (inD.length ? inD : eq.length ? eq : c).map(z => ({ name: z.n.name, pts: z.pts, det: z.det })); } }
+  const out = {}; for (const e of want.enh.length ? all.filter(n => n.enh && sel[n.key]) : []) out[e.key] = 1; Object.assign(out, best > 0 || Object.keys(S1).length ? S1 : {}); return { sel: out, warn, ask, cost: best };
 }
 // ---------- Aplicación ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const f1 = x => x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), pct = x => (x > 0 && x < .001 ? '<0,1' : (x * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })) + ' %';
 const SRC = 'https://files.data-ark.dev/wh40k-11e/', BASES = (location.protocol.startsWith('http') ? ['./wh40k-11e/'] : []).concat(SRC), GST = 'Warhammer 40,000.json';
-const S0 = () => ({ atk: [], def: [], mode: 'r', G: {}, D: {}, sit: { precise: '' }, wm: {}, app: {}, oa: [], od: [], lost: {}, fac: {}, lists: [] });
+const S0 = () => ({ atk: [], def: [], mode: 'r', G: {}, D: {}, sit: { precise: '' }, wm: {}, app: {}, oa: [], od: [], lost: {}, fac: {}, lists: [], tr: {} });
 const SD = ['atk', 'def', 'lst']; let OL = null; // OL: lista abierta
 let S = S0(), INDEX = null, BASE = null, R = null, ran = false, V = null, uidc = Date.now() % 1e9;
 try { const j = JSON.parse(localStorage.getItem('c40k')); if (j && j.sit) S = { ...S0(), ...j }; } catch { }
@@ -758,7 +814,7 @@ function optHtml(p) {
     return `<div class="op"><span>${c.type === 'model' ? '<b>' + esc(c.name) + '</b>' : esc(c.name)}</span>${step(act(c), c.n, L.min, big)}</div>${kid ? `<div class="og">${kid}</div>` : ''}`;
   }).join('');
   const enh = [...walk(p.root)].filter(n => n.enh && n.kind !== 'group' && n.parent.enh); const cur = enh.find(e => e.n > 0);
-  return go(p.root) + (enh.length ? `<div class="og"><p>Mejora (Enhancement)</p><select data-c="enh:${u.uid}" aria-label="Mejora"><option value="">Ninguna</option>${enh.map(e => `<option value="${esc(e.key)}" ${e === cur ? 'selected' : ''}>${esc(e.name)} — ${esc(e.parent.name.replace(/ enhancements?$/i, ''))}</option>`).join('')}</select></div>` : '');
+  return go(p.root) + (enh.length ? `<div class="og"><p>Mejora (Enhancement)</p><select data-c="enh:${u.uid}" aria-label="Mejora"><option value="">Ninguna</option>${enh.map(e => `<option value="${esc(e.key)}" ${e === cur ? 'selected' : ''}>${esc(e.name)} ${(z => z ? ' — ' + esc(z) : '')(detOf(p.o.s, e))}</option>`).join('')}</select></div>` : '');
 }
 function wHtml(p) {
   const ws = p.r.weapons.filter(w => S.mode === 'b' || w.ranged === (S.mode === 'r')); if (!ws.length) return `<p class="mut">Sin armas ${S.mode === 'r' ? 'de disparo' : 'de combate'}.</p>`;
@@ -766,11 +822,17 @@ function wHtml(p) {
   <div class="wp"><span><i>Alc.</i>${w.ranged ? esc(w.range) : 'C/C'}</span><span><i>A</i>${esc(w.A)}</span><span><i>${w.ranged ? 'HP' : 'HA'}</i>${esc(w.sk)}</span><span><i>F</i>${esc(w.S)}</span><span><i>FP</i>${esc(w.AP)}</span><span><i>D</i>${esc(w.D)}</span></div>
   ${K.list.map(k => `<span class="k ${K.unknown.includes(k) ? 'no' : ''}" ${K.unknown.includes(k) ? 'title="No se aplica automáticamente"' : ''}>${esc(k)}${K.unknown.includes(k) ? ' (manual)' : ''}</span>`).join('')}${md.map(x => `<span class="k on">${esc(x)}</span>`).join('')}</div>`; }).join('');
 }
+const stX = (st, skip) => { const us = [st.body, ...st.leaders].filter(u => u !== skip), o = stores.get(st.body.fac); return o ? { o, X: us.map(u => findU(o, u)).filter(Boolean) } : null; };
+const RN = { Escolta: 'escolta', 'Líder': 'líder', Apoyo: 'apoyo', 'Acompañante': 'acompañante' };
+function addBtn(side, st) { // solo ofrece lo que todavía cabe en la unidad
+  const q = stX(st); if (!q || !q.X.length) return ''; const has = new Set(options(q.o, q.X).filter(z => S.leg || !z.u.leg).map(z => z.role)), l = ROLES.filter(r => has.has(r)).map(r => RN[r]);
+  return l.length ? `<button data-a="pick:${side}:lead:${st.body.uid}">+ Añadir ${l.length > 1 ? l.slice(0, -1).join(', ') + ' o ' + l.at(-1) : l[0]}</button>` : `<span class="mut">${st.leaders.length ? 'Unidad completa: no admite a nadie más.' : 'Nadie puede unirse a esta unidad.'}</span>`;
+}
 const openD = new Set();
 function uHtml(p, v, side, led) {
   const u = p.u; if (!p.r) return `<div class="u ${led ? 'led' : ''}"><h4>${esc(u.name)}</h4><p class="mut">${stores.has(u.fac) ? 'Esta unidad ya no está en los datos actuales.' : 'Cargando…'}</p><button data-a="del:${u.uid}">Quitar</button></div>`;
   const r = p.r, rel = p.ab.filter(a => a.fx.length).length, on = p.ab.reduce((s, a) => s + a.fx.filter(f => isApp(a, f)).length, 0);
-  return `<div class="u ${led ? 'led' : ''}"><div class="row"><h4 class="sp">${led ? `<span class="mut">${esc(u.role || 'Líder')}</span><br>` : ''}${esc(r.name)}</h4><span class="mut">${u.lp || r.pts} pts</span></div>
+  return `<div class="u ${led ? 'led' : ''}"><div class="row"><h4 class="sp">${(z => z ? `<span class="mut">${esc(z)}</span><br>` : '')(led ? u.role || 'Líder' : v.st.leaders.length && !bodiesOf(p.o, p.x).length ? 'Escolta' : roleOf(p.o, p.x))}${esc(r.name)}</h4><span class="mut">${u.lp || r.pts} pts</span></div>
   <div class="st"><span></span><i>R</i><i>Salv</i><i>H</i><i>Inv</i><i>NHD</i>${r.models.map(m => `<span>${m.n}× ${esc(m.name)}</span><b>${m.T}</b><b>${m.Sv}+</b><b>${m.W}</b><b>${inTxt(m)}</b><b>${m.fnp ? m.fnp + '+' : m.fnpCond ? m.fnpCond + '*' : '–'}</b>`).join('')}</div>
   <div class="row"><button data-a="abil:${u.uid}">Habilidades${rel && side !== 'lst' ? ` (${on}/${rel} aplicadas)` : ''}</button><button data-a="pick:${side}:${led ? 'swapled:' + u.uid : 'body:' + u.uid}">Cambiar</button><button data-a="del:${u.uid}">Quitar</button></div>
   <details data-k="o${u.uid}" ${openD.has('o' + u.uid) ? 'open' : ''}><summary>Miniaturas, armas y equipo</summary>${optHtml(p) || '<p class="mut">Sin opciones.</p>'}</details>
@@ -779,7 +841,7 @@ function uHtml(p, v, side, led) {
 function draw() {
   build(); save();
   $('mode').innerHTML = [['r', 'Disparo'], ['m', 'Combate'], ['b', 'Ambos']].map(([k, t]) => `<button data-a="mode:${k}" aria-pressed="${S.mode === k}">${t}</button>`).join('');
-  for (const side of ['atk', 'def']) $(side).innerHTML = `<h3>${side === 'atk' ? 'Atacante' : 'Defensor'}</h3>` + V[side].map(v => v.units.map((p, i) => uHtml(p, v, side, i > 0)).join('') + `<div class="u led"><button data-a="pick:${side}:lead:${v.st.body.uid}">+ Añadir personaje que la lidere</button></div>`).join('') + (side === 'atk' || !V.def.length ? `<div class="u"><button data-a="pick:${side}:new">${V[side].length ? '+ Otra unidad atacante' : 'Elegir unidad'}</button></div>` : '');
+  for (const side of ['atk', 'def']) $(side).innerHTML = `<h3>${side === 'atk' ? 'Atacante' : 'Defensor'}</h3>` + V[side].map(v => v.units.map((p, i) => uHtml(p, v, side, i > 0)).join('') + `<div class="u led">${addBtn(side, v.st)}</div>`).join('') + (side === 'atk' || !V.def.length ? `<div class="u"><button data-a="pick:${side}:new">${V[side].length ? '+ Otra unidad atacante' : 'Elegir unidad'}</button></div>` : '');
   drawOrder(); drawParams(); const ok = ready(); $('calc').disabled = !ok; drawLists(); if (OL && dlg.open && DR?.t === 'list') listView(); if (!ok) $('dk').textContent = 'Faltan unidades por elegir'; else if (!ran) $('dk').textContent = 'Todo listo para calcular';
   later();
 }
@@ -854,25 +916,30 @@ async function pick(side, what, uid) {
   const st = uid && S[side].find(s => String(s.body.uid) === String(uid) || s.leaders.some(l => String(l.uid) === String(uid))), lead = what === 'lead' || what === 'swapled'; DR = { t: 'pick', side, what, uid, q: '' };
   const fs = facs(); const mine = side !== 'lst' && !lead ? S.lists.filter(l => l.st.length) : []; let fac = lead ? st.body.fac : S.fac[side] && (fs.includes(S.fac[side]) || mine.some(l => 'list:' + l.id === S.fac[side])) ? S.fac[side] : side === 'lst' ? curL().fac : mine.length === 1 ? 'list:' + mine[0].id : '';
   const grp = {}; for (const p of fs) (grp[(p.match(/^(Imperium|Chaos|Aeldari) - /) || [, 'Xenos y otros'])[1]] ||= []).push(p); const N = { Chaos: 'Caos' };
-  openDlg(lead ? 'Quién la lidera' : side === 'lst' ? 'Añadir unidad' : side === 'atk' ? 'Unidad atacante' : 'Unidad defensora', (lead ? '' : fs.length ? `<select id="pf" data-c="pf" aria-label="Facción"><option value="">${mine.length ? 'Elige lista o facción' : 'Elige facción'}</option>${mine.length ? `<optgroup label="Mis listas">${mine.map(l => `<option value="list:${l.id}" ${'list:' + l.id === fac ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${Object.entries(grp).map(([g, l]) => `<optgroup label="${N[g] || g}">${l.map(p => `<option value="${esc(p)}" ${p === fac ? 'selected' : ''}>${esc(nice(p))}</option>`).join('')}</optgroup>`).join('')}</select>` : '<p>No hay datos cargados. Abre <b>Datos</b> para ver cómo cargarlos.</p>') + `<input id="pq" type="search" placeholder="Buscar unidad" aria-label="Buscar unidad" style="margin-top:8px" autocomplete="off"><label class="row mut" style="min-height:44px"><input type="checkbox" id="pl" style="width:20px;min-height:20px" ${S.leg ? 'checked' : ''}> Mostrar Legends</label><div id="pls"></div>`);
+  openDlg(lead ? (what === 'swapled' ? 'Cambiar por' : 'Completar unidad') : side === 'lst' ? 'Añadir unidad' : side === 'atk' ? 'Unidad atacante' : 'Unidad defensora', (lead ? '' : fs.length ? `<select id="pf" data-c="pf" aria-label="Facción"><option value="">${mine.length ? 'Elige lista o facción' : 'Elige facción'}</option>${mine.length ? `<optgroup label="Mis listas">${mine.map(l => `<option value="list:${l.id}" ${'list:' + l.id === fac ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>` : ''}${Object.entries(grp).map(([g, l]) => `<optgroup label="${N[g] || g}">${l.map(p => `<option value="${esc(p)}" ${p === fac ? 'selected' : ''}>${esc(nice(p))}</option>`).join('')}</optgroup>`).join('')}</select>` : '<p>No hay datos cargados. Abre <b>Datos</b> para ver cómo cargarlos.</p>') + `<input id="pq" type="search" placeholder="Buscar unidad" aria-label="Buscar unidad" style="margin-top:8px" autocomplete="off"><label class="row mut" style="min-height:44px"><input type="checkbox" id="pl" style="width:20px;min-height:20px" ${S.leg ? 'checked' : ''}> Mostrar Legends</label><div id="pls"></div>`);
   DR.fac = fac; if (fac) list();
 }
 async function list() {
   const d = DR; if (!d.fac) return; const box = $('pls');
-  if (d.fac.startsWith('list:')) { const l = LL(d.fac.slice(5)), q = nrm($('pq').value || ''); box.innerHTML = l.st.map((s, i) => [s, i]).filter(([s]) => nrm(stN(s)).includes(q)).map(([s, i]) => `<button class="li" data-a="fromlist:${l.id}:${i}"><span class="sp">${esc(stN(s))}</span><span class="mut">${s.c ? s.c.n + ' minis · ' + s.c.p + ' pts' : ''}</span></button>`).join('') || '<p>Sin resultados.</p>'; return; } if (!stores.has(d.fac)) box.innerHTML = '<p class="mut">Cargando catálogo, la primera vez tarda un poco…</p>';
+  if (d.fac.startsWith('list:')) { const l = LL(d.fac.slice(5)), q = nrm($('pq').value || ''); box.innerHTML = l.st.map((s, i) => [s, i]).filter(([s]) => nrm(stN(s)).includes(q)).map(([s, i]) => `<button class="li" data-a="fromlist:${l.id}:${i}"><span class="sp">${esc(stN(s))}</span><span class="mut">${s.c ? mn(s.c.n) + ' · ' + s.c.p + ' pts' : ''}</span></button>`).join('') || '<p>Sin resultados.</p>'; return; } if (!stores.has(d.fac)) box.innerHTML = '<p class="mut">Cargando catálogo, la primera vez tarda un poco…</p>';
   let o; try { o = await faction(d.fac); } catch (e) { say(''); if ($('pls')) $('pls').innerHTML = `<p>${esc(e.message)}</p>`; return; } if (DR !== d || !$('pls')) return;
   const lead = d.what === 'lead' || d.what === 'swapled', q = ($('pq').value || '').toLowerCase(), okL = u => (S.leg || !u.leg) && u.name.toLowerCase().includes(q); let H = '';
-  if (lead) { const st = S[d.side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))), b = findU(o, st.body), L = leadersFor(o.s, o.units, b); for (const role of ['Líder', 'Apoyo']) { const z = L.filter(x => x.role === role && okL(x.u)); if (z.length) H += `<p class="lh">${role}</p>` + z.map(x => `<button class="li" data-a="choose:${esc(x.u.id)}:${role}"><span class="sp">${esc(x.u.name)}</span></button>`).join(''); } H ||= '<p>Ningún personaje de los datos puede liderar esta unidad.</p>'; }
+  if (lead) { const st = S[d.side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))), out = d.what === 'swapled' ? st.leaders.find(l => String(l.uid) === String(d.uid)) : null, L = options(o, stX(st, out).X).filter(x => !out || x.role === (out.role || 'Líder'));
+    const T = { Escolta: 'Escolta: unidades a las que puede unirse', 'Líder': 'Líder', Apoyo: 'Apoyo', 'Acompañante': 'Acompañantes' };
+    for (const role of ROLES) { const z = L.filter(x => x.role === role && okL(x.u)); if (z.length) H += `<p class="lh">${T[role]}</p>` + z.map(x => `<button class="li" data-a="choose:${esc(x.u.id)}:${role}"><span class="sp">${esc(x.u.name)}</span></button>`).join(''); } H ||= '<p>No hay ninguna opción válida con ese nombre.</p>'; }
   else { let from = ''; for (const u of o.units) if (okL(u)) { if (u.from !== from) { from = u.from; H += `<p class="lh">${esc(nice(from))}</p>`; } H += `<button class="li" data-a="choose:${esc(u.id)}:"><span class="sp">${esc(u.name)}</span><span class="mut">${esc(u.role)}</span></button>`; } H ||= '<p>Sin resultados.</p>'; }
   $('pls').innerHTML = H;
 }
 function choose(id, role) {
   const d = DR, o = stores.get(d.fac), x = o.units.find(u => u.id === id); const u = { uid: ++uidc, fac: d.fac, id: x.id, tid: x.tid, name: x.name, role, sel: {}, use: {} }, side = d.side;
   if (d.what === 'new') { S[side].push({ body: u, leaders: [] }); if (side === 'lst') openD.add('l' + u.uid); }
-  else if (d.what === 'body') { const s = S[side].find(s => String(s.body.uid) === String(d.uid)), old = findU(o, u); s.body = u; delete s.c; s.leaders = s.leaders.filter(l => l.fac === u.fac && leadersFor(o.s, o.units, old).some(z => z.u.tid === l.tid)); }
-  else { const s = S[side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))); if (d.what === 'lead') s.leaders.push(u); else s.leaders = s.leaders.map(l => String(l.uid) === String(d.uid) ? u : l); }
+  else if (d.what === 'body') { const s = S[side].find(s => String(s.body.uid) === String(d.uid)), old = findU(o, u); s.body = u; delete s.c; s.leaders = s.leaders.filter(l => l.fac === u.fac && findU(o, l) && attach(o, findU(o, l), old)); }
+  else { const s = S[side].find(s => String(s.body.uid) === String(d.uid) || s.leaders.some(l => String(l.uid) === String(d.uid))); delete s.c; if (d.what === 'lead') addTo(s, u, role); else s.leaders = s.leaders.map(l => String(l.uid) === String(d.uid) ? u : l); }
   S.fac[side] = d.fac; if (side === 'atk' && d.what === 'new' && S.atk.length === 1) { build(); const w = V.atk[0].units[0].r?.weapons || []; if (S.mode === 'r' && !w.some(z => z.ranged)) S.mode = 'm'; }
   if (OL) { DR = { t: 'list' }; draw(); listView(); return; } dlg.close(); draw();
+}
+function addTo(s, u, role) { // la escolta pasa a ser la base del grupo; el resto se le une
+  const o = stores.get(s.body.fac), X = findU(o, u); if (role === 'Escolta') { s.leaders = [s.body, ...s.leaders].map(l => ({ ...l, role: attach(o, findU(o, l), X) || l.role || roleOf(o, findU(o, l)) })); const { role: _, ...b } = u; s.body = b; } else s.leaders.push({ ...u, role }); delete s.c; if (openD.has('l' + u.uid) || s === curL()?.st.find(z => z === s)) openD.add('l' + s.body.uid);
 }
 async function dataDlg() {
   DR = { t: 'data' }; const have = await allF(), v = INDEX?.version || ''; let t = 0; for (const p of have) t = Math.max(t, (await getF(p))?.t || 0);
@@ -911,7 +978,7 @@ document.addEventListener('click', e => {
     case 'close': if (OL && DR?.t !== 'list') listView(); else dlg.close(); break; case 'mode': S.mode = a.slice(5); draw(); break;
     case 'swap': { const at = S.atk; if (at.length > 1) say('Se intercambia solo la primera unidad atacante; el defensor es una única unidad.', 1); S.atk = S.def; S.def = at.slice(0, 1); [S.fac.atk, S.fac.def] = [S.fac.def, S.fac.atk]; S.lost = {}; S.sit.precise = ''; draw(); break; }
     case 'pick': { const [, s, w, u] = a.split(':'); pick(s, w, u); break; } case 'choose': { const i = a.lastIndexOf(':'); choose(a.slice(7, i), a.slice(i + 1)); break; }
-    case 'del': { const u = a.slice(4); for (const s of SD) S[s] = S[s].filter(t => String(t.body.uid) !== u).map(t => ({ ...t, leaders: t.leaders.filter(l => String(l.uid) !== u) })); if (OL && DR?.t !== 'list') DR = { t: 'list' }; if (!S.atk.length || !S.def.length) { ran = false; $('calc').textContent = 'Calcular'; $('out').innerHTML = '<p class="mut" style="margin:0">Elige una unidad atacante y otra defensora y pulsa Calcular.</p>'; } draw(); break; }
+    case 'del': { const u = a.slice(4); for (const s of SD) S[s] = S[s].flatMap(t => { if (String(t.body.uid) === u) { if (!t.leaders.length) return []; const [b, ...l] = t.leaders; if (openD.has('l' + u)) openD.add('l' + b.uid); return [{ body: b, leaders: l }]; } const n = t.leaders.filter(l => String(l.uid) !== u); return [n.length === t.leaders.length ? t : { body: t.body, leaders: n }]; }); if (OL && DR?.t !== 'list') DR = { t: 'list' }; if (!S.atk.length || !S.def.length) { ran = false; $('calc').textContent = 'Calcular'; $('out').innerHTML = '<p class="mut" style="margin:0">Elige una unidad atacante y otra defensora y pulsa Calcular.</p>'; } draw(); break; }
     case 'sel': { const [, id, k] = cut(a, 2), u = U(id); let cur; for (const s of SD) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) { if (n.key === k) cur = n; } if (!cur) break;
       const P = cur.parent, g = P.kind === 'group' ? P : null; let nv = cur.n + d; // al subir una opción de un grupo lleno, baja otra; al bajarla, sube la predeterminada
       if (g) for (const c of g.children) if (c.kind !== 'group') u.sel[c.key] = c.n; u.sel[k] = nv; u.last = k; u.use = {}; delete u.lp;
@@ -939,7 +1006,7 @@ document.addEventListener('click', e => {
 function splitSet(a) { const s = a.slice(4), i = s.lastIndexOf(':'); return [s.slice(0, i), s.slice(i + 1)]; }
 document.addEventListener('change', e => {
   const t = e.target, c = t.dataset.c; if (t.id === 'imp') return void imp([...t.files]); if (t.id === 'pl') { S.leg = t.checked; save(); return void list(); }
-  if (!c) return; if (c === 'pf') { DR.fac = t.value; list(); } else if (c === 'bell') bell(t.value, null); else if (c === 'ren') { curL().name = t.value.trim() || 'Lista'; draw(); } else if (c.startsWith('join:')) joinSt(+c.slice(5), +t.value); else if (c === 'ifile') { t.files[0]?.text().then(x => { $('itx').value = x; }); }
+  if (!c) return; if (c === 'pf') { DR.fac = t.value; list(); } else if (c === 'bell') bell(t.value, null); else if (c === 'ren') { curL().name = t.value.trim() || 'Lista'; draw(); } else if (c.startsWith('ask:')) { const l = curL(), q = [...new Map(l.ask.map(a => [a.q, a])).values()][+c.slice(4)].q; if (t.value) { S.tr[nrm(q)] = t.value; for (const a of l.ask) if (a.q === q) for (const v of V.lst) for (const p of v.units) if (p.u.uid === a.uid && p.root) for (const n of walk(p.root)) if (n.enh && n.kind !== 'group' && n.name === t.value) p.u.sel[n.key] = 1; l.ask = l.ask.filter(a => a.q !== q); draw(); } } else if (c.startsWith('join:')) joinSt(+c.slice(5), +t.value); else if (c === 'ifile') { t.files[0]?.text().then(x => { $('itx').value = x; }); }
   else if (c.startsWith('enh:')) { const u = U(c.slice(4)); for (const s of SD) for (const v of V[s]) for (const p of v.units) if (p.u === u) for (const n of walk(p.root)) if (n.enh && n.kind !== 'group') delete u.sel[n.key]; if (t.value) u.sel[t.value] = 1; delete u.lp; draw(); }
   else if (c.startsWith('set:')) { const [sc, k] = splitSet(c), o = target(sc); const v = t.value; if (!v || v === '0' || (/^crit/.test(k) && v === '6')) delete o[k]; else o[k] = /^(sus|mortals|precise)$/.test(k) ? v : +v; if (k === 'precise') o[k] = v; again(); }
 });
@@ -949,6 +1016,7 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.
 addEventListener('resize', () => { if (dlg.open && DR?.t === 'bell') bell(DR.i, DR.k, DR.x); });
 $('bUpd').onclick = update; $('bData').onclick = dataDlg;
 // ---------- listas ----------
+const mn = n => n + (n === 1 ? ' mini' : ' minis');
 const stN = s => [...s.leaders.map(l => l.name), s.body.name].join(' + ');
 const cloneSt = s => { const c = u => ({ ...JSON.parse(JSON.stringify(u)), uid: ++uidc }); return { body: c(s.body), leaders: s.leaders.map(c), ...(s.c ? { c: { ...s.c } } : {}) }; };
 const facOpts = f => facs().map(p => [nice(p), p]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, p]) => `<option value="${esc(p)}" ${p === f ? 'selected' : ''}>${esc(n)}</option>`).join('');
@@ -958,15 +1026,16 @@ function drawLists() { if (OL) { cacheL(); save(); } $('lls').innerHTML = S.list
 async function openList(id) { OL = id; DR = { t: 'list' }; build(); listView(); try { await restore(); } catch { } if (String(OL) === String(id)) draw(); }
 function listView() {
   const l = curL(); if (!l) return; const top = dlg.open && DR?.t === 'list' ? dlg.scrollTop : 0; DR = { t: 'list' };
-  const bodies = V.lst.map((v, i) => ({ v, i })), eq = p => { const o = p.o; if (!o || !p.x) return []; return bodies.filter(b => b.v.units[0].x && b.v.units[0] !== p && leadersFor(o.s, [p.x], b.v.units[0].x).length); };
+  const eq = v => { const p = v.units[0]; if (!p.r || v.st.leaders.length) return []; return V.lst.map((w, i) => ({ v: w, i, r: w !== v && w.units.every(q => q.x && q.o === p.o) ? canAdd(p.o, w.units.map(q => q.x), p.x) : '' })).filter(z => z.r); };
   openDlg(l.name, `<div class="row"><input id="ln" data-c="ren" aria-label="Nombre de la lista" value="${esc(l.name)}"></div><p class="mut" style="margin:8px 0">${esc(nice(l.fac))} · <b>${totL(l)} pts</b> · se guarda en este navegador</p>
   ${l.warn?.length ? `<div class="warn"><b>Revisa esto de la importación</b><br>${l.warn.map(esc).join('<br>')}<div class="row" style="margin-top:8px"><button data-a="lwarn">Entendido</button></div></div>` : ''}
+  ${l.ask?.length ? `<div class="warn"><b>¿Qué mejora es?</b><br>El nombre viene traducido y los datos están en inglés. Al elegirla se recuerda para la próxima vez.${[...new Map(l.ask.map(a => [a.q, a])).values()].map((a, i) => `<label class="fl" style="color:inherit">«${esc(a.q)}» en ${esc(a.un)}<select data-c="ask:${i}"><option value="">Elige mejora</option>${a.c.map(z => `<option value="${esc(z.name)}">${esc(z.name)} (${z.pts} pts${z.det ? ', ' + esc(z.det) : ''})</option>`).join('')}</select></label>`).join('')}</div>` : ''}
   <button data-a="pick:lst:new" style="margin-bottom:12px">+ Añadir unidad</button>
-  ${V.lst.map((v, i) => { const k = v.st.body.uid, op = openD.has('l' + k), c = v.st.c, J = !v.st.leaders.length ? eq(v.units[0]) : []; return `<div class="lu"><b>${esc(stN(v.st))}</b> <span class="mut">${c ? c.n + ' minis · ' + c.p + ' pts' : 'Cargando…'}</span><div class="row"><button class="a" data-a="luse:atk:${i}">Ataca</button><button class="d" data-a="luse:def:${i}">Defiende</button><button data-a="ltog:${k}" aria-expanded="${op}">${op ? 'Cerrar' : 'Editar'}</button></div>
-  ${op ? `<div class="side" style="margin-top:10px">${v.units.map((p, n) => uHtml(p, v, 'lst', n > 0) + (n ? `<div class="u led" style="border:0;padding-top:0"><button data-a="lsplit:${p.u.uid}">Separar de la unidad</button></div>` : '')).join('')}<div class="u led"><button data-a="pick:lst:lead:${k}">+ Añadir personaje que la lidere</button>${J.length ? `<label class="fl">Unir este personaje a<select data-c="join:${i}"><option value="-1">Elige unidad</option>${J.map(b => `<option value="${b.i}">${esc(stN(b.v.st))}</option>`).join('')}</select></label>` : ''}</div></div>` : ''}</div>`; }).join('') || '<p>La lista está vacía. Añade tu primera unidad.</p>'}
+  ${V.lst.map((v, i) => { const k = v.st.body.uid, op = openD.has('l' + k), c = v.st.c, J = op ? eq(v) : []; return `<div class="lu"><b>${esc(stN(v.st))}</b> <span class="mut">${c ? mn(c.n) + ' · ' + c.p + ' pts' : 'Cargando…'}</span><div class="row"><button class="a" data-a="luse:atk:${i}">Ataca</button><button class="d" data-a="luse:def:${i}">Defiende</button><button data-a="ltog:${k}" aria-expanded="${op}">${op ? 'Cerrar' : 'Editar'}</button></div>
+  ${op ? `<div class="side" style="margin-top:10px">${v.units.map((p, n) => uHtml(p, v, 'lst', n > 0) + (n ? `<div class="u led" style="border:0;padding-top:0"><button data-a="lsplit:${p.u.uid}">Separar de la unidad</button></div>` : '')).join('')}<div class="u led">${addBtn('lst', v.st)}${J.length ? `<label class="fl">Unir a otra unidad de la lista<select data-c="join:${i}"><option value="-1">Elige unidad</option>${J.map(b => `<option value="${b.i}">${esc(stN(b.v.st))}</option>`).join('')}</select></label>` : ''}</div></div>` : ''}</div>`; }).join('') || '<p>La lista está vacía. Añade tu primera unidad.</p>'}
   <div class="row" style="border-top:1px solid var(--ln);padding-top:14px"><button data-a="ldup">Duplicar lista</button><button data-a="ldel">Borrar lista</button></div>`); dlg.scrollTop = top;
 }
-function joinSt(i, j) { if (j < 0) return; const L = curL(), a = L.st[i], b = L.st[j], o = stores.get(b.body.fac), r = leadersFor(o.s, [findU(o, a.body)], findU(o, b.body))[0]; b.leaders.push({ ...a.body, role: r?.role || 'Líder' }); delete b.c; L.st = L.st.filter(s => s !== a); draw(); }
+function joinSt(i, j) { if (j < 0) return; const L = curL(), a = L.st[i], b = L.st[j], q = stX(b), r = canAdd(q.o, q.X, findU(q.o, a.body)); if (!r) return; const k = 'l' + a.body.uid; addTo(b, a.body, r); openD.delete(k); openD.add('l' + b.body.uid); L.st = L.st.filter(s => s !== a); draw(); }
 async function useSt(side, l, i, btn, d) {
   const c = cloneSt(l.st[i]); if (side === 'atk' && d?.what === 'new') S.atk.push(c); else if (side === 'atk' && d?.what === 'body') S.atk = S.atk.map(s => String(s.body.uid) === String(d.uid) ? c : s); else S[side] = [c];
   S.fac[side] = 'list:' + l.id; if (side === 'def') { S.lost = {}; S.sit.precise = ''; }
@@ -974,21 +1043,22 @@ async function useSt(side, l, i, btn, d) {
   if (btn) { draw(); const b = dlg.querySelector(`[data-a="luse:${side}:${i}"]`); if (b) b.textContent = side === 'atk' ? 'Ataca ✓' : 'Defiende ✓'; } else { dlg.close(); draw(); }
 }
 function newDlg() { DR = { t: 'new' }; openDlg('Crear lista', `<label class="fl" style="margin-top:0">Nombre<input id="nn" placeholder="Mi lista" autocomplete="off"></label><label class="fl">Facción<select id="nf"><option value="">Elige facción</option>${facOpts('')}</select></label><button data-a="lmake" style="margin-top:14px;background:var(--ok);color:#1b1a18">Crear lista</button>`); }
-function impDlg() { DR = { t: 'imp' }; openDlg('Importar lista', `<p class="mut" style="margin:0 0 8px">En la app de Warhammer 40,000, exporta la lista como texto y pégala aquí.</p><textarea id="itx" aria-label="Texto de la lista" placeholder="Mi lista (2000 points)…"></textarea><label class="fl">O elige un archivo de texto<input type="file" data-c="ifile" accept=".txt,text/plain"></label><label class="fl">Facción<select id="ifa"><option value="">Detectar sola</option>${facOpts('')}</select></label><button data-a="ldo" id="ibt" style="margin-top:14px;background:var(--ok);color:#1b1a18">Importar</button><p id="ims" role="status"></p>`); }
+function impDlg() { DR = { t: 'imp' }; openDlg('Importar lista', `<p class="mut" style="margin:0 0 8px">En la app de Warhammer 40,000, exporta la lista como texto y pégala aquí. Vale en cualquier idioma de la app.</p><textarea id="itx" aria-label="Texto de la lista" placeholder="Mi lista (2000 points)…"></textarea><label class="fl">O elige un archivo de texto<input type="file" data-c="ifile" accept=".txt,text/plain"></label><label class="fl">Facción<select id="ifa"><option value="">Detectar sola</option>${facOpts('')}</select></label><button data-a="ldo" id="ibt" style="margin-top:14px;background:var(--ok);color:#1b1a18">Importar</button><p id="ims" role="status"></p>`); }
 async function doImport() {
   const ms = t => { if ($('ims')) $('ims').textContent = t; }, bt = $('ibt'), P = parseList($('itx').value), f = $('ifa').value || guessFaction(P.head, facs());
   if (!P.units.length) return ms('No encuentro unidades. Cada una debe llevar sus puntos, por ejemplo «Boyz (85 points)».'); if (!f) return ms('No reconozco la facción. Elígela en el desplegable y vuelve a pulsar Importar.');
   bt.disabled = true; try {
-    ms('Cargando ' + nice(f) + '…'); const o = await faction(f), warn = [], G = {}, L = { id: ++uidc, name: P.name || nice(f), fac: f, st: [] }; let i = 0;
+    ms('Cargando ' + nice(f) + '…'); const o = await faction(f), warn = [], note = new Set(), G = {}, L = { id: ++uidc, name: P.name || nice(f), fac: f, st: [] }; let i = 0;
     for (const w of P.units) {
       ms(`Leyendo ${++i} de ${P.units.length}: ${w.name}`); await new Promise(r => setTimeout(r)); const x = matchUnit(o.units, w.name); if (!x) { warn.push(w.name + ': no está en los datos de ' + nice(f)); continue; }
-      const r = fitUnit(o.s, x, o.catId, w); if (r.warn.length) warn.push(x.name + ': ' + r.warn.join(', '));
-      const u = { uid: ++uidc, fac: f, id: x.id, tid: x.tid, name: x.name, sel: r.sel, use: {}, lp: w.pts }; const s = { u, x, w };
+      const r = fitUnit(o.s, x, o.catId, w, P.head, S.tr); if (r.warn.length) warn.push(x.name + ': ' + r.warn.join(', '));
+      const u = { uid: ++uidc, fac: f, id: x.id, tid: x.tid, name: x.name, sel: r.sel, use: {}, lp: w.pts }; for (const a of r.ask) if (a.ok) note.add(`«${a.q}» se ha leído como «${a.ok}», por sus puntos`); else if (a.c.length) (L.ask ||= []).push({ uid: u.uid, un: x.name, q: a.q, c: a.c }); else warn.push(x.name + ': no encuentro la mejora «' + a.q + '»');
+      const s = { u, x, w };
       if (w.grp) (G[w.grp] ||= []).push(s); if (!w.grp || G[w.grp].length === 1) L.st.push(w.grp ? { g: w.grp } : { body: u, leaders: [] });
     }
-    L.st = L.st.flatMap(s => { if (!s.g) return [s]; const g = G[s.g], b = g.find(z => z.w.att === 'bodyguard') || g.find(z => g.some(y => y !== z && leadersFor(o.s, [y.x], z.x).length)) || g.at(-1); return [{ body: b.u, leaders: g.filter(z => z !== b).map(z => ({ ...z.u, role: z.w.att === 'support' ? 'Apoyo' : 'Líder' })) }]; });
+    L.st = L.st.flatMap(s => { if (!s.g) return [s]; const g = G[s.g], fr = z => g.every(y => y === z || g.some(w => w !== y && attach(o, y.x, w.x))), b = g.find(z => z.w.att === 'bodyguard') || g.find(fr) || g.at(-1); return [{ body: b.u, leaders: g.filter(z => z !== b).map(z => ({ ...z.u, role: attach(o, z.x, b.x) || (z.w.att === 'support' ? 'Apoyo' : 'Líder') })) }]; });
     if (!L.st.length) { bt.disabled = false; return ms('Ninguna unidad coincide con ' + nice(f) + '. Comprueba la facción.'); }
-    if (warn.length) L.warn = warn; S.lists.unshift(L); openList(L.id);
+    warn.push(...note); if (warn.length) L.warn = warn; S.lists.unshift(L); openList(L.id);
   } catch (e) { bt.disabled = false; ms(e.message); }
 }
 (async () => { build(); draw(); const ok = await loadIndex(); if (!ok && !(await allF()).length) say(offline()); if (S.atk.length || S.def.length) { await restore(); draw(); } })();
