@@ -1,35 +1,21 @@
-# Calculadora de combate 40K
+# El Circuito Infinito · Herramientas 40K
 
-Simulador de combates de Warhammer 40.000 (11ª edición). La web se publica en GitHub Pages y una tarea automática copia los datos de `files.data-ark.dev` cada 6 horas.
+Web para Warhammer 40.000 (11ª edición) con cuatro pestañas:
 
-## Ponerla en marcha
+1. **Traductor**: pasa listas de la app oficial del español al inglés oficial. Lo que no conoce lo deja en español y lo avisa; si las bases no coinciden, muestra las opciones.
+2. **Listas**: crear, importar, guardar y exportar listas.
+3. **Calculadora**: simulador de combates.
+4. **Tarjetas**: imagen de presentación de una lista.
 
-1. Crea un repositorio **público** en GitHub.
-2. En **Settings → Pages → Build and deployment → Source**, elige **GitHub Actions**.
-3. Sube estos archivos a la rama `main`, con la misma estructura. La carpeta `.github` empieza por punto y puede estar oculta en tu ordenador: comprueba que se ha subido.
-4. En la pestaña **Actions**, espera a que «Publicar web y datos» termine en verde. La web queda en `https://TU-USUARIO.github.io/NOMBRE-DEL-REPOSITORIO/`.
+## Datos
 
-Si subiste los archivos antes del paso 2, la primera ejecución falla. Entra en **Actions → Publicar web y datos → Run workflow** y vuelve a lanzarla.
+GitHub Actions (`publicar.yml`) prepara una copia junto a la web y otra en la rama `datos`:
 
-## Listas
-
-En **Listas** puedes crear una lista o importar la que exporta como texto la app de Warhammer 40,000, con sus personajes unidos, armas y mejoras. Luego eliges de ahí quién ataca y quién defiende. Se guardan en el navegador de cada dispositivo.
-
-## Actualizar los datos
-
-- **Automático:** cada 6 horas se mira si la fuente ha cambiado y, si es así, se publica la copia nueva.
-- **Al momento:** **Actions → Publicar web y datos → Run workflow**.
-- El botón **Actualizar datos** de la web carga la última copia publicada sin borrar lo que tengas seleccionado.
-
-GitHub desactiva las tareas programadas de un repositorio público tras 60 días sin actividad. Si ocurre, se reactivan desde la pestaña Actions.
+- Catálogos de `files.data-ark.dev/wh40k-11e` (`descargar_datos.py`).
+- `traducciones.json` (`traducciones.py`): nombres del Manual de campo Munitorum de Games Workshop en español e inglés, y la traducción de la comunidad de New Recruit.
 
 ## Archivos
 
-| Archivo | Para qué sirve |
-| --- | --- |
-| `index.html` | La web completa |
-| Rama `datos` | Copia de reserva de los datos; la crea la tarea y la web la usa si falta la principal |
-| `descargar_datos.py` | Copia los datos y comprueba que llegan íntegros |
-| `.github/workflows/publicar.yml` | Tarea que descarga y publica |
+- `index.html`: la web. `tarjetas.js`: el generador de tarjetas, que se carga al abrir su pestaña.
 
-Herramienta de aficionado, sin relación con Games Workshop. Datos de la comunidad BSData.
+Herramienta de aficionados, sin relación con Games Workshop.
