@@ -36,6 +36,14 @@ jobs:
         env:
           PAGINA: ${{ steps.pages.outputs.base_url }}
           SOLO_SI_CAMBIA: ${{ github.event_name == 'schedule' }}
+      - name: Preparar las traducciones
+        if: steps.datos.outputs.publicar == 'true'
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q beautifulsoup4 lxml
+          "$RUNNER_TEMP/v/bin/python" traducciones.py sitio/wh40k-11e/traducciones.json
+        env:
+          PREVIO: https://raw.githubusercontent.com/${{ github.repository }}/datos/wh40k-11e/traducciones.json
       - name: Guardar una copia en la rama datos
         if: steps.datos.outputs.publicar == 'true'
         run: |
