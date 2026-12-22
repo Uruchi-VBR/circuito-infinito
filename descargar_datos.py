@@ -59,7 +59,7 @@ def main():
         total = sum(grupo.map(catalogo, indice["files"]))
     indice["copia"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     (SITIO / "wh40k-11e" / "index.json").write_text(json.dumps(indice, ensure_ascii=False), encoding="utf-8")
-    for f in ("index.html", "tarjetas.js", "mesa.html", "pdf.mjs", "pdf.worker.mjs"):
+    for f in ("index.html", "tarjetas.js", "mesa.html", "nucleo.js", "pdf.mjs", "pdf.worker.mjs"):
         shutil.copy(f, SITIO / f)
     print(f"{len(indice['files'])} catalogos, {total / 1e6:.1f} MB, version {indice['version']}")
     aviso(True)
