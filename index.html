@@ -638,7 +638,8 @@ function fitUnit(store, x, catId, want, head = [], tr = {}) {
   for (const e of want.enh) { const k = stem(tr[nrm(e)] || e), n = all.find(n => n.enh && n.kind !== 'group' && (stem(n.name) === k || stem(n.name.replace(/\(.*?\)/g, '')) === stem(e.replace(/\(.*?\)/g, '')))); if (n) sel[n.key] = 1; else ask.push({ q: e }); }
   const mst = n => [stem(n.name), stem(baseName(n.name))], models = nodes.filter(n => n.type === 'model');
   { const kn = new Set(nodes.flatMap(n => mst(n))); want = { ...want, items: want.items.filter(i => !i.loose || kn.has(stem(i.name))) }; }
-  const W = {}, M = {}; let total = 0; for (const i of want.items) { const k = stem(i.name), isM = i.kids || (models.some(n => mst(n).includes(k)) && root.type !== 'model'); if (isM) { M[k] = (M[k] || 0) + i.n; total += i.n; } else W[k] = (W[k] || 0) + i.n; } if (!total && want.n > 1) total = want.n;
+  const wn = new Set(nodes.filter(n => isSel(n) && n.type !== 'model').flatMap(mst));
+  const W = {}, M = {}; let total = 0; for (const i of want.items) { const k = stem(i.name), isM = i.kids && !wn.has(k) || (models.some(n => mst(n).includes(k)) && root.type !== 'model'); if (isM) { M[k] = (M[k] || 0) + i.n; total += i.n; } else W[k] = (W[k] || 0) + i.n; } if (!total && want.n > 1) total = want.n;
   const al = new Map(); for (const n of nodes) if (isSel(n) && n !== root && n.type !== 'model') { const { out } = rawProfiles(store, n), ns = [n.name, ...out.filter(q => /Weapons$/.test(q.p.typeName)).map(q => plain(q.p.name).replace(/^[➤\s]+/, '').split(' - ')[0])].map(stem); const k = [...new Set(ns.filter(z => W[z]))]; if (!k.length && out.some(q => /Weapons$/.test(q.p.typeName))) k.push(ns[0]); if (k.length) al.set(n, k); }
   const mk = new Map(models.map(n => [n, mst(n).find(z => M[z]) || '']));
   const cost = () => {
