@@ -250,6 +250,8 @@ html.dentro :is(#browseRoster,#browseFaces,#import,#reviewList,#listPicker,#manu
 #savedRow{margin:0 0 12px;padding:0 0 12px;border-bottom:1px solid #244559}#savedNew{width:100%;margin-top:8px}
 @media(min-width:1000px){html.dentro main{height:calc(100dvh - 56px)}}
 @media(max-width:999px){button,select,input:not([type=checkbox]):not([type=range]){min-height:38px}header button{font-size:12px}}
+
+.silAsk{display:block;margin-top:10px}.silAsk select{display:block;width:100%;margin-top:4px}
 </style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap"></head><body><header>
 <div class="brand">
 <div class="eyebrow">EL CIRCUITO INFINITO</div><h1><em>∞</em> WAR ROOM</h1></div>
@@ -323,7 +325,7 @@ html.dentro :is(#browseRoster,#browseFaces,#import,#reviewList,#listPicker,#manu
 <button id="confirmList" class="primary" hidden>Añadir al lateral</button><div id="warn"></div>
 <label><input id="rememberProfiles" type="checkbox" checked> Recordar perfiles y medidas corregidas en este navegador</label>
 <label><input id="replaceDemo" type="checkbox" checked> Retirar ejemplos del bando importado</label>
-<details class="credits"><summary>Retratos y mapas de tu archivo</summary><p class="note">La web dibuja sus propios mapas y usa iconos en las peanas. Si abres aquí tu archivo «Abrir_War_Room.html», sus fotos y mapas se guardan solo en este navegador y no se publican.</p><input type="file" id="packFile" accept=".html,text/html"><p class="note" id="packMsg" role="status"></p><button id="packDrop" type="button" hidden>Quitar mis fotos y mapas</button></details><details class="credits"><summary>Siluetas propias</summary><p class="note">La mesa dibuja una silueta orientativa a cada vehículo. Si tienes plantillas tuyas vistas desde arriba, con el frente hacia arriba y fondo transparente, ponles el nombre de la unidad (por ejemplo «Land Raider.png») y ábrelas aquí. Se guardan solo en este navegador.</p><input type="file" id="silFile" multiple accept=".png,.webp,.svg,.jpg,.jpeg"><button type="button" id="silDrop" hidden>Quitar mis siluetas</button><p class="note" id="silMsg" role="status"></p></details><p class="note">Las medidas del catálogo son orientativas. Los cascos ≈ son estimaciones editables, sin garantía sobre salientes o armas. Comprueba las unidades mixtas. Una unidad adjunta conserva su grupo y se despliega por separado.</p></div>
+<details class="credits"><summary>Retratos y mapas de tu archivo</summary><p class="note">La web dibuja sus propios mapas y usa iconos en las peanas. Si abres aquí tu archivo «Abrir_War_Room.html», sus fotos y mapas se guardan solo en este navegador y no se publican.</p><input type="file" id="packFile" accept=".html,text/html"><p class="note" id="packMsg" role="status"></p><button id="packDrop" type="button" hidden>Quitar mis fotos y mapas</button></details><details class="credits"><summary>Siluetas propias</summary><p class="note">La mesa dibuja una silueta orientativa a cada vehículo. Si tienes plantillas tuyas vistas desde arriba, con el frente hacia arriba y fondo transparente, ábrelas aquí. Se asignan por el nombre del archivo (por ejemplo «Raider.png»). Si no reconoce alguno, te pregunta de qué unidad es. Se guardan solo en este navegador.</p><input type="file" id="silFile" multiple accept="image/*,.svg"><button type="button" id="silDrop" hidden>Quitar mis siluetas</button><p class="note" id="silMsg" role="status"></p></details><p class="note">Las medidas del catálogo son orientativas. Los cascos ≈ son estimaciones editables, sin garantía sobre salientes o armas. Comprueba las unidades mixtas. Una unidad adjunta conserva su grupo y se despliega por separado.</p></div>
 <button hidden id="paste"></button><button hidden id="importbtn"></button><div id="unitlist" hidden></div><hr><h2>Mapa y rival</h2><label>Event Companion 1.4 · inglés</label><a href="https://assets.warhammer-community.com/eng_09-12_warhammer40k_event_companion-nhuujbdwr1-bkjc4crzf4.pdf" target="_blank" rel="noopener">Descargar PDF de Workshop ↗</a><input type="file" id="loadGW" accept=".pdf"><select id="match"></select>
 <div id="pdfstatus">Mapas incluidos en versión esquemática. Con el PDF oficial se ven los originales.</div>
 <div class="split">
@@ -3040,7 +3042,8 @@ const SIL=(()=>{
  const bed=(W,H)=>`<g class="d">${R(-W*.27,-H*.08,W*.54,H*.48,2)}</g>`+L([.02,.12,.22,.32].map(y=>`M${F(-W*.27)} ${F(H*y)}h${F(W*.54)}`).join(''))+turret(-H*.1,W*.28,H*.13,gun(0,-H*.14,H*.14,3)),roofTur=(W,H)=>turret(-H*.02,W*.4,H*.24,twin(0,-H*.1,H*.24,6,3))+`<g class="d">${R(-W*.2,H*.2,W*.4,H*.2,2)}</g>`;
  const fish=top=>(W,H)=>S(mir([[0,-H/2],[W*.13,-H*.48],[W*.24,-H*.3],[W*.34,-H*.16],[W*.36,-H*.04],[W*.5,-H*.02],[W/2,H*.34],[W*.36,H*.38],[W*.3,H*.48],[0,H*.48]]),`<g class="m">${D(pl(mir([[0,-H*.44],[W*.1,-H*.42],[W*.27,-H*.12],[W*.29,H*.4],[0,H*.43]])))}</g>`,`<g class="t">${two(s=>`<ellipse cx="${F(s*W*.42)}" cy="${F(H*.16)}" rx="${F(W*.075)}" ry="${F(H*.17)}"/>`)}</g>`,L(`M${F(-W*.09)} ${F(-H*.34)}L0 ${F(-H*.4)}L${F(W*.09)} ${F(-H*.34)}L${F(W*.12)} ${F(-H*.22)}H${F(-W*.12)}Z`),top(W,H));
  const elf=top=>(W,H)=>S(mir([[0,-H*.3],[W*.07,-H*.34],[W*.2,-H/2],[W*.3,-H*.49],[W*.38,-H*.3],[W*.47,-H*.02],[W/2,H*.2],[W*.4,H*.34],[W*.24,H*.38],[W*.16,H/2],[0,H*.46]]),`<g class="m">${D(pl(mir([[0,-H*.24],[W*.1,-H*.26],[W*.24,H*.0],[W*.26,H*.24],[W*.1,H*.42],[0,H*.42]])))}</g>`,L(`M${F(-W*.25)} ${F(-H*.44)}L${F(-W*.36)} ${F(H*.2)}M${F(W*.25)} ${F(-H*.44)}L${F(W*.36)} ${F(H*.2)}`),`<g class="g"><ellipse cx="0" cy="${F(-H*.13)}" rx="${F(W*.08)}" ry="${F(H*.09)}"/></g>`,top(W,H));
- const skiff=n=>(W,H)=>S(mir([[0,-H/2],[W*.07,-H*.36],[W*.14,-H*.2],[W*.3,-H*.08],[W*.32,H*.2],[W/2,H*.36],[W*.44,H*.42],[W*.24,H*.34],[W*.18,H*.46],[W*.06,H/2],[0,H*.44]]),`<g class="m">${D(pl(mir([[0,-H*.4],[W*.08,-H*.2],[W*.22,-H*.03],[W*.23,H*.2],[W*.1,H*.36],[0,H*.36]])))}</g>`,L([0,.07,.14,.21].map(y=>`M${F(-W*.2)} ${F(H*y)}h${F(W*.4)}`).join('')),`<g class="g">${D(`M0 ${F(H*.1)}L${F(W*.3)} ${F(H*.28)}L0 ${F(H*.22)}L${F(-W*.3)} ${F(H*.28)}Z`)}</g>`,n>1?two(s=>gun(s*W*.24,H*.04,H*.2,3)):'',gun(0,-H*.18,H*.18,3));
+ const skiff=n=>(W,H)=>S(mir([[0,-H/2],[W*.04,-H*.38],[W*.1,-H*.3],[W*.16,-H*.12],[W*.24,-H*.08],[W*.27,H*.06],[W*.27,H*.24],[W/2,H*.3],[W*.47,H*.37],[W*.25,H*.36],[W*.2,H*.45],[W*.08,H/2],[0,H*.45]]),`<g class="m">${D(pl(mir([[0,-H*.36],[W*.06,-H*.27],[W*.14,-H*.06],[W*.15,H*.3],[W*.08,H*.38],[0,H*.38]])))}</g>`,L(Array.from({length:9},(_,i)=>`M${F(-W*.13)} ${F(H*(-.04+i*.04))}h${F(W*.26)}`).join('')),`<g class="d">${two(s=>R(s*W*.21-W*.035,-H*.05,W*.07,H*.27,2))}</g>`,`<g class="t">${D(`M0 ${F(H*.22)}L${F(W*.4)} ${F(H*.33)}L0 ${F(H*.29)}L${F(-W*.4)} ${F(H*.33)}Z`)}</g><g class="g">${C(0,H*.06,W*.05)}</g>`,n>1?two(s=>gun(s*W*.21,H*.0,H*.17,3)+hatch(s*W*.21,H*.01,W*.04)):'',gun(0,-H*.2,H*.17,3)+hatch(0,-H*.19,W*.05));
+ const venom=(W,H)=>S(mir([[0,-H*.3],[W*.08,-H*.33],[W*.16,-H*.24],[W*.3,-H/2],[W*.36,-H*.3],[W*.33,-H*.06],[W/2,H*.12],[W*.46,H*.26],[W*.3,H*.24],[W*.26,H*.4],[W*.12,H/2],[0,H*.42]]),`<g class="m">${D(pl(mir([[0,-H*.24],[W*.1,-H*.22],[W*.19,H*.02],[W*.18,H*.36],[0,H*.38]])))}</g>`,`<g class="g"><ellipse cx="0" cy="${F(-H*.1)}" rx="${F(W*.09)}" ry="${F(H*.1)}"/></g>`,`<g class="d">${R(-W*.13,H*.08,W*.26,H*.2,4)}</g>`,L(two(s=>`M${F(s*W*.3)} ${F(-H*.42)}L${F(s*W*.25)} ${F(-H*.02)}L${F(s*W*.42)} ${F(H*.17)}`)+[.13,.18,.23].map(y=>`M${F(-W*.13)} ${F(H*y)}h${F(W*.26)}`).join('')),twin(0,-H*.2,H*.12,5,2.4),gun(W*.07,H*.14,H*.14,2.6)+hatch(W*.07,H*.15,W*.05));
  const jet=(sw,body,tail=1,eng=2)=>(W,H)=>S(mir([[0,-H/2],[W*body*.35,-H*.42],[W*body*.5,-H*.2],[W*body*.55,-H*.06],[W/2,H*(sw-.02)],[W/2,H*(sw+.13)],[W*body*.55,H*.22],[W*body*.5,H*.34],...(tail?[[W*(body*.5+.12),H*.42],[W*(body*.5+.11),H*.49]]:[]),[W*body*.3,H/2],[0,H*.47]]),`<g class="m">${D(pl(mir([[0,-H*.46],[W*body*.22,-H*.38],[W*body*.34,-H*.1],[W*body*.34,H*.3],[0,H*.42]])))}</g>`,`<g class="g"><ellipse cx="0" cy="${F(-H*.27)}" rx="${F(W*body*.17)}" ry="${F(H*.09)}"/></g>`,two(s=>`<g class="d">${R(s*W*.27-W*.03,H*(sw*.5-.04),W*.06,H*.2,2)}</g>`+gun(s*W*.27,H*(sw*.5),H*.12,2.6,0)),`<g class="d">${Array.from({length:eng},(_,i)=>C((i-(eng-1)/2)*W*body*.4,H*.38,W*body*.13)).join('')}</g>`,L(`M0 ${F(-H*.12)}V${F(H*.28)}`));
  const speeder=(W,H)=>S(mir([[0,-H*.44],[W*.16,-H/2],[W*.24,-H*.3],[W*.3,-H*.02],[W/2,H*.06],[W/2,H*.4],[W*.3,H*.44],[W*.2,H/2],[0,H*.46]]),`<g class="m">${R(-W*.2,-H*.34,W*.4,H*.72,4)}</g>`,`<g class="g">${two(s=>R(s*W*.09-W*.07,-H*.12,W*.14,H*.2,3))}</g>`,two(s=>fan(s*W*.39,H*.22,W*.09)),gun(W*.1,-H*.3,H*.16,3)+gun(-W*.12,-H*.28,H*.12,3));
  const ark=(W,H)=>S(mir([[0,-H/2],[W*.12,-H*.46],[W*.16,-H*.1],[W*.4,-H*.04],[W/2,H*.12],[W/2,H*.34],[W*.36,H*.46],[W*.12,H/2],[0,H*.48]]),`<g class="d">${two(s=>[0,1,2,3,4].map(i=>D(`M${F(s*W*.13)} ${F(-H*.02+i*H*.09)}Q${F(s*W*.36)} ${F(-H*.02+i*H*.09)} ${F(s*W*.44)} ${F(H*.06+i*H*.08)}l${F(-s*4)} 3Q${F(s*W*.32)} ${F(H*.03+i*H*.09)} ${F(s*W*.13)} ${F(H*.03+i*H*.09)}Z`)).join(''))}</g>`,`<g class="m">${R(-W*.12,-H*.36,W*.24,H*.8,3)}</g>`,`<g class="g">${R(-W*.05,-H*.47,W*.1,H*.44,2)}${C(0,H*.18,W*.07)}</g>`,L([.02,.08,.28,.34].map(y=>`M${F(-W*.12)} ${F(H*y)}h${F(W*.24)}`).join('')));
@@ -3060,7 +3063,7 @@ const SIL=(()=>{
   [/plagueburst/,pbc],[/skorpius dunerider/,skor(gTrans)],[/skorpius/,skor((W,H)=>turret(H*.02,W*.4,H*.24,twin(0,-H*.06,H*.26,9,5)))],
   [/devilfish/,fish(gTrans)],[/hammerhead/,fish((W,H)=>turret(H*.1,W*.28,H*.22,twin(0,H*.02,H*.46,7,4))),130,175],[/sky ray/,fish((W,H)=>`<g class="k">${two(s=>[0,1,2].map(i=>R(s*W*.11-3+i*0,-H*.06+i*H*.13,6,H*.11,2)).join(''))}</g>`+turret(H*.12,W*.16,H*.16,'')),130,175],[/piranha/,speeder,95,95],
   [/wave serpent/,elf((W,H)=>turret(H*.06,W*.2,H*.16,twin(0,-H*.0,H*.18,7,3)))],[/fire prism/,elf((W,H)=>turret(H*.12,W*.22,H*.22,gun(0,H*.04,H*.4,7))),115,170],[/night spinner/,elf((W,H)=>turret(H*.12,W*.26,H*.24,twin(0,H*.04,H*.24,12,6))),115,170],[/falcon/,elf((W,H)=>turret(H*.12,W*.2,H*.2,twin(0,H*.04,H*.26,8,3))),115,170],[/vyper|starweaver/,elf(none),70,115],
-  [/ravager/,skiff(3),95,175],[/raider/,skiff(1),95,175],[/venom$/,skiff(1),75,125],
+  [/ravager/,skiff(3),95,175],[/raider/,skiff(1),95,175],[/^venom$/,venom,80,120],
   [/caladius/,fish((W,H)=>turret(H*.08,W*.26,H*.22,twin(0,0,H*.34,9,5))),115,180],[/coronus|orion/,fish(gTrans),125,195],[/pallas|kapricus/,fish((W,H)=>gun(0,-H*.1,H*.26,5)),80,125],
   [/doomsday ark|ghost ark/,ark,95,190],[/barge/,barge,95,110],[/monolith|obelisk|tesseract vault/,mono,150,150],[/doom scythe|night scythe/,scythe,195,180],
   [/storm speeder/,speeder,100,120],[/land speeder|darkshroud/,speeder,75,100],
@@ -3076,12 +3079,12 @@ const SIL=(()=>{
  function svg(f,W,H,c,key){const k=key+c+W+'x'+H;if(art.has(k))return art.get(k);const s=f(W,H),q=css(c),w=Math.max(.7,Math.min(W,H)/85);
   const v=`<path d="${pl(s.o)}" fill="#122634" stroke="${c}" stroke-width="${F(w*2)}" stroke-linejoin="round"/><g stroke="${c}" stroke-width="${F(w)}" stroke-opacity=".85" stroke-linejoin="round">${s.p.join('').replace(/class="l"/g,'fill="none" stroke-opacity=".5"').replace(/class="([mdtkg])"/g,(_,a)=>q[a])}</g>`;art.set(k,v);if(art.size>400)art.clear();return v}
  return {
-  own,find,
+  own,find,prop:new Map(),
   // contorno de medición para las unidades que se miden por el casco
   outline(name,W,H){const m=find(name);if(!m)return null;const o=m[1](W,H).o;let x=0,y=0;for(const p of o){x=Math.max(x,Math.abs(p[0]));y=Math.max(y,Math.abs(p[1]))}return o.map(p=>[F(p[0]*Math.min(1,W/2/x)),F(p[1]*Math.min(1,H/2/y))])},
   draw(t,g,c){
    const n=nm(t),u=own.get(n),m=find(n)||find(t.name);if(!u&&!m)return false;
-   const [W,H]=dims(t,m||[0,0]),s=el('g',{'pointer-events':'none'},g),a=el('g',!hull(t)&&(u||m[2])&&t.w>t.h*1.1&&H>W?{transform:'rotate(90)'}:{},s);
+   let [W,H]=dims(t,m||[0,0]);const pr=SIL.prop.get(n);if(u&&pr&&!hull(t)){if(m&&m[2])W=H*pr;else W=pr>1?t.w:t.h*pr*1.1}const x0=0,s=el('g',{'pointer-events':'none'},g),a=el('g',!hull(t)&&(u||m[2])&&t.w>t.h*1.1&&H>W?{transform:'rotate(90)'}:{},s);
    if(u)el('image',{href:u,x:-W/2,y:-H/2,width:W,height:H,preserveAspectRatio:'xMidYMid meet'},a);else a.innerHTML=svg(m[1],W,H,c,m[0].source);
    if(!hull(t)){if(m&&m[2])s.setAttribute('opacity','.93');el('ellipse',{rx:t.w/2,ry:t.h/2,fill:'none',stroke:c,'stroke-width':1.6,'stroke-dasharray':'5 4','stroke-opacity':m&&m[2]?.95:.5},s)}
    return true}
@@ -3117,17 +3120,32 @@ $('packFile').onchange=async e=>{
  const f=e.target.files[0],m=$('packMsg');e.target.value='';if(!f)return;m.textContent='Leyendo tu archivo…';
  try{if(f.size>90e6)throw Error('Archivo demasiado grande.');const p=readPack(await f.text());await usePack(p);await packStore(s=>s.put(p,'pack')).catch(()=>{m.textContent='Cargadas para esta sesión. El navegador no ha dejado guardarlas.'})}catch(x){m.textContent=x.message.slice(0,160)}
 };
-// Siluetas del usuario: nombre de archivo = nombre de unidad
-function useSil(list){SIL.own.clear();for(const [n,u] of list||[])SIL.own.set(n,u);$('silDrop').hidden=!SIL.own.size;render()}
+// Siluetas del usuario: el nombre del archivo dice la unidad; si no se reconoce, se elige a mano
+const silKnown=n=>Object.hasOwn(sizes,n)||Object.hasOwn(vehicles,n)||bodySizes.has(n)||state.tokens.some(t=>(t.canonical||canonical(t.name))===n);
+function silName(file){
+ const raw=file.replace(/\.[^.]+$/,'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_.+]+|%20/g,' ').replace(/\(\d+\)/g,' ').replace(/\s+/g,' ').trim(),w=raw.split(' ');
+ for(let n=w.length;n>0;n--)for(let i=0;i+n<=w.length;i++){const p=w.slice(i,i+n).join(' ');for(const q of [p,p.replace(/s$/i,''),p+'s']){if(q.length<4)continue;const c=canonical(q);if(silKnown(c))return c}}
+ return null
+}
+// recorta los márgenes, quita un fondo liso y la pone con el frente arriba
+async function silPrep(u){
+ const im=await new Promise((y,x)=>{const i=new Image();i.onload=()=>y(i);i.onerror=x;i.src=u});let w=im.naturalWidth||600,h=im.naturalHeight||600;const k=Math.min(1,900/Math.max(w,h));w=Math.max(1,Math.round(w*k));h=Math.max(1,Math.round(h*k));
+ const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,w,h);const D=g.getImageData(0,0,w,h),d=D.data,P=(x,y)=>(y*w+x)*4,e=[P(0,0),P(w-1,0),P(0,h-1),P(w-1,h-1)],b=e[0],near=(p,t)=>Math.abs(d[p]-d[b])+Math.abs(d[p+1]-d[b+1])+Math.abs(d[p+2]-d[b+2])<t;
+ if(e.every(p=>d[p+3]>250&&near(p,30))){const B=[d[b],d[b+1],d[b+2]],seen=new Uint8Array(w*h),q=[];for(let x=0;x<w;x++)q.push(x,(h-1)*w+x);for(let y=0;y<h;y++)q.push(y*w,y*w+w-1);while(q.length){const i=q.pop();if(seen[i])continue;seen[i]=1;const p=i*4;if(Math.abs(d[p]-B[0])+Math.abs(d[p+1]-B[1])+Math.abs(d[p+2]-B[2])>42)continue;d[p+3]=0;const x=i%w;if(x)q.push(i-1);if(x<w-1)q.push(i+1);if(i>=w)q.push(i-w);if(i<w*(h-1))q.push(i+w)}g.putImageData(D,0,0)}
+ let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[P(x,y)+3]>24){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}if(x1<0)throw 0;
+ const W=x1-x0+1,H=y1-y0+1,o=document.createElement('canvas');o.width=W;o.height=H;o.getContext('2d').drawImage(c,x0,y0,W,H,0,0,W,H);return [o.toDataURL('image/png'),W/H]
+}
+function useSil(list){SIL.own.clear();SIL.prop.clear();for(const [n,u,p] of list||[]){SIL.own.set(n,u);if(p)SIL.prop.set(n,p)}$('silDrop').hidden=!SIL.own.size;render()}
+async function putSil(add){const L=new Map([...SIL.own].map(([n,u])=>[n,[n,u,SIL.prop.get(n)]]));for(const a of add)L.set(a[0],a);const list=[...L.values()];useSil(list);try{await packStore(s=>s.put(list,'sil'));return ''}catch{return ' El navegador no ha dejado guardarlas: durarán hasta que cierres.'}}
 $('silFile').onchange=async ev=>{
- const fs=[...ev.target.files].slice(0,400),m=$('silMsg'),L=new Map(SIL.own),no=[];ev.target.value='';let ok=0;if(!fs.length)return;m.textContent='Leyendo…';
- for(const f of fs){const raw=f.name.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ').replace(/\s*\(\d+\)$/,'').trim(),n=canonical(raw);
-  if(f.size>3e6||!/\.(png|webp|svg|jpe?g)$/i.test(f.name)){no.push(f.name);continue}
-  const u=await new Promise((y,x)=>{const r=new FileReader();r.onload=()=>y(r.result);r.onerror=x;r.readAsDataURL(f)}).catch(()=>null);
-  if(!u||!await new Promise(y=>{const i=new Image();i.onload=()=>y(1);i.onerror=()=>y(0);i.src=u})){no.push(f.name);continue}
-  L.set(n,u);ok++;if(!Object.hasOwn(sizes,n)&&!Object.hasOwn(vehicles,n)&&!bodySizes.has(n))no.push(f.name+' (nombre sin reconocer)')}
- const list=[...L];useSil(list);let t=ok+(ok===1?' silueta cargada.':' siluetas cargadas.')+(no.length?' Revisa: '+no.slice(0,6).join(', ')+(no.length>6?'…':''):'');
- try{await packStore(s=>s.put(list,'sil'))}catch{t+=' El navegador no ha dejado guardarlas: durarán hasta que cierres.'}m.textContent=t
+ const fs=[...ev.target.files].slice(0,400),m=$('silMsg'),add=[],bad=[],ask=[];ev.target.value='';if(!fs.length)return;m.textContent='Leyendo…';
+ for(const f of fs){
+  if(f.size>12e6||!/^image\//.test(f.type)&&!/\.(png|webp|svg|jpe?g|gif|avif)$/i.test(f.name)){bad.push(f.name);continue}
+  try{const u=await new Promise((y,x)=>{const r=new FileReader();r.onload=()=>y(r.result);r.onerror=x;r.readAsDataURL(f)}),[v,p]=await silPrep(u),n=silName(f.name);if(n)add.push([n,v,p]);else ask.push([f.name,v,p])}catch{bad.push(f.name)}
+ }
+ const t=add.length?await putSil(add):'';m.replaceChildren(document.createTextNode((add.length?'Puestas: '+add.map(a=>a[0]).slice(0,12).join(', ')+(add.length>12?'… ('+add.length+')':'')+'.':'')+(bad.length?' No se han podido leer: '+bad.slice(0,6).join(', ')+'.':'')+t));
+ const units=[...new Set(state.tokens.map(t=>t.canonical||canonical(t.name)))].sort();
+ for(const [name,v,p] of ask.slice(0,40)){const l=tag('label'),s=tag('select');l.className='silAsk';l.append(document.createTextNode('¿De qué unidad es «'+name+'»?'));s.add(new Option(units.length?'Elige una unidad de la mesa':'Carga antes tu lista en la mesa',''));for(const n of units)s.add(new Option(n,n));s.onchange=async()=>{if(!s.value)return;const n=s.value,w=await putSil([[n,v,p]]);l.replaceWith(document.createTextNode(' «'+name+'» puesta en '+n+'.'+w))};l.append(s);m.append(l)}
 };
 $('silDrop').onclick=async()=>{await packStore(s=>s.delete('sil')).catch(()=>{});useSil([]);$('silMsg').textContent='Vuelven las siluetas de la web.'};
 $('packDrop').onclick=async()=>{await packStore(s=>s.delete('pack')).catch(()=>{});location.reload()};
