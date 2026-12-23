@@ -932,7 +932,7 @@ function openCards(id) {
 let MESAQ = null; const cardL = () => S.lists.map(l => ({ id: String(l.id), name: l.name, pts: totL(l) }));
 window.CIRCUITO = { lists: cardL, text: listText, units: listUnitsM, importar: side => { IRET = side; setTab('list'); impDlg(); }, ready: () => { if (MESAQ) mesaW()?.load(...MESAQ); MESAQ = null; } };
 const mesaW = () => $('p-mesa').querySelector('iframe')?.contentWindow?.MESA;
-function openMesa(q) { const w = mesaW(); if (w) { w.refresh(); if (q) w.load(...q); return; } if (q) MESAQ = q; if (!$('p-mesa').firstChild) $('p-mesa').innerHTML = '<iframe src="mesa.html?v=7ad403d5" title="Mesa táctica" allow="clipboard-write; fullscreen"></iframe>'; }
+function openMesa(q) { const w = mesaW(); if (w) { w.refresh(); if (q) w.load(...q); return; } if (q) MESAQ = q; if (!$('p-mesa').firstChild) $('p-mesa').innerHTML = '<iframe src="mesa.html?v=60782f00" title="Mesa táctica" allow="clipboard-write; fullscreen"></iframe>'; }
 async function listText(id) { // texto de cualquier lista guardada
   const l = LL(id); if (!l) return ''; const o = await faction(l.fac), keep = OL; OL = l.id; build(); cacheL(); const t = exportText(l, o, V.lst); OL = keep; build(); return t;
 }
